@@ -108,7 +108,7 @@ class AuthService {
       return UserProfile(
         id: user.id,
         fullName: (meta['full_name'] ?? user.email ?? '').toString(),
-        role: (meta['role'] ?? 'Mahasiswa').toString(),
+        role: (meta['role'] ?? 'Tenaga Medis').toString(),
       );
     }
     return UserProfile.fromMap(row);

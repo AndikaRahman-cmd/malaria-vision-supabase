@@ -41,23 +41,30 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppTheme.primaryTeal,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppTheme.primaryTeal,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Text(
-                      'HANDCRAFTED FEATURE VECTOR',
-                      style: AppTheme.sectionHeader,
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      const Flexible(
+                        child: Text(
+                          'HANDCRAFTED FEATURE VECTOR',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.sectionHeader,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
@@ -260,8 +267,10 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
                   const SizedBox(height: 10),
 
                   // Latency Stage Details
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 10,
+                    runSpacing: 6,
                     children: [
                       _buildLatencyLegend(
                         'Prep & Seg',

@@ -12,11 +12,13 @@ import '../scan_detail_screen.dart';
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenScan;
   final VoidCallback onOpenHistory;
+  final VoidCallback onOpenPatients;
 
   const HomeScreen({
     super.key,
     required this.onOpenScan,
     required this.onOpenHistory,
+    required this.onOpenPatients,
   });
 
   @override
@@ -180,6 +182,40 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            AppCard(
+              onTap: widget.onOpenPatients,
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryTealLight,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.people_outline,
+                      size: 20,
+                      color: AppTheme.primaryTeal,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Data Pasien', style: AppTheme.titleMedium),
+                        Text(
+                          'Tambah • Lihat • Ubah • Hapus',
+                          style: AppTheme.metricLabel,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: AppTheme.textDisabled),
+                ],
+              ),
             ),
             const SizedBox(height: 18),
 

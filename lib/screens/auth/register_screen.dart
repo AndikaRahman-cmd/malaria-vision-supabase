@@ -103,16 +103,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               validator: validateEmail,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _role,
+            TextFormField(
+              initialValue: AppConfig.roles.first,
+              readOnly: true,
               decoration: appInputDecoration(
                 'Peran',
                 icon: Icons.badge_outlined,
               ),
-              items: AppConfig.roles
-                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                  .toList(),
-              onChanged: (v) => setState(() => _role = v ?? _role),
             ),
             const SizedBox(height: 12),
             TextFormField(

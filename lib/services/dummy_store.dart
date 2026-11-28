@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../core/app_config.dart';
+import '../models/patient.dart';
 import '../models/scan_record.dart';
 import '../models/segmentation_result.dart';
 
@@ -27,11 +28,12 @@ class DummyStore {
       AppConfig.demoEmail,
       AppConfig.demoPassword,
       'Pengguna Demo',
-      'Mahasiswa',
+      'Tenaga Medis',
     ),
   };
 
   static final List<ScanRecord> scans = _seedScans();
+  static final List<Patient> patients = _seedPatients();
 
   // ---------------- Auth ----------------
 
@@ -121,6 +123,66 @@ class DummyStore {
   }
 
   // ---------------- Data contoh awal ----------------
+
+  static List<Patient> _seedPatients() {
+    final now = DateTime.now();
+    Patient p(
+      int i,
+      String rm,
+      String name,
+      int age,
+      String g,
+      String c,
+      int days,
+    ) => Patient(
+      id: 'dummy-p-seed-$i',
+      userId: 'dummy',
+      medicalRecordNo: rm,
+      fullName: name,
+      age: age,
+      gender: g,
+      complaint: c,
+      createdAt: now.subtract(Duration(days: days)),
+    );
+    return [
+      p(
+        1,
+        'RM-0004',
+        'Dewi Lestari',
+        8,
+        'P',
+        'Demam tinggi dan lemas sejak 2 hari.',
+        1,
+      ),
+      p(
+        2,
+        'RM-0003',
+        'Andi Wijaya',
+        45,
+        'L',
+        'Kontrol setelah pengobatan malaria.',
+        3,
+      ),
+      p(
+        3,
+        'RM-0002',
+        'Siti Aminah',
+        27,
+        'P',
+        'Demam, sakit kepala; riwayat bepergian ke daerah endemis.',
+        6,
+      ),
+      p(
+        4,
+        'RM-0001',
+        'Budi Santoso',
+        34,
+        'L',
+        'Demam menggigil berulang selama 3 hari.',
+        9,
+      ),
+    ];
+  }
 
   static List<ScanRecord> _seedScans() {
     final now = DateTime.now();

@@ -12,9 +12,14 @@ flutter pub get
 flutter run
 ```
 
-- Login memakai akun demo `demo@malaria.app` / `123456` (atau daftar akun baru; tersimpan sementara di memori).
+- Login memakai akun demo `demo@malaria.app` / `123456` (atau daftar akun baru; peran: Tenaga Medis; tersimpan sementara di memori).
 - Riwayat berisi data contoh. Hasil scan yang disimpan masuk ke riwayat selama aplikasi terbuka.
 - Bila backend belum ada, hasil analisis berlabel **simulasi**.
+
+## Fitur & CRUD
+
+Menu bawah: **Beranda • Scan • Riwayat • Pasien • Profil**. CRUD ada di tab **Pasien** (tambah/lihat/ubah/hapus) dan di
+**Riwayat Scan**. Peta lengkapnya (file & fungsi) ada di [`STRUKTUR_PROYEK.md`](STRUKTUR_PROYEK.md).
 
 ## Pembagian tugas & langkah berikutnya
 

@@ -40,10 +40,6 @@ class AppConfig {
       !supabaseUrl.contains('YOUR-PROJECT-REF') &&
       !supabaseAnonKey.contains('YOUR-ANON-PUBLIC-KEY');
 
-  static const List<String> roles = [
-    'Mahasiswa',
-    'Analis Lab',
-    'Tenaga Medis',
-    'Peneliti',
-  ];
+  /// Aplikasi ini hanya untuk tenaga medis.
+  static const List<String> roles = ['Tenaga Medis'];
 }

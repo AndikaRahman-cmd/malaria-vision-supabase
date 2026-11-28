@@ -54,13 +54,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 decoration: appInputDecoration('Nama lengkap'),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: role,
+              TextFormField(
+                initialValue: AppConfig.roles.first,
+                readOnly: true,
                 decoration: appInputDecoration('Peran'),
-                items: AppConfig.roles
-                    .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                    .toList(),
-                onChanged: (v) => setLocal(() => role = v ?? role),
               ),
             ],
           ),

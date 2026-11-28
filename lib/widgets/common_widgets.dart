@@ -280,11 +280,37 @@ class RecordImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Center(
-      child: Icon(
-        Icons.image_not_supported_outlined,
-        color: Colors.white38,
-        size: iconSize,
+    // Tanpa foto (mis. data contoh): tampilkan ilustrasi sel sederhana.
+    final placeholder = Container(
+      decoration: BoxDecoration(
+        gradient: mask
+            ? const RadialGradient(
+                colors: [
+                  Colors.white,
+                  Colors.white,
+                  Color(0xFF090D16),
+                  Color(0xFF090D16),
+                ],
+                stops: [0, 0.42, 0.44, 1],
+              )
+            : RadialGradient(
+                colors: record.isParasitized
+                    ? const [
+                        Color(0xFF7E22CE),
+                        Color(0xFFD8A7E8),
+                        Color(0xFFF1D4EE),
+                        Color(0xFF2B1233),
+                      ]
+                    : const [
+                        Color(0xFFE9B7D4),
+                        Color(0xFFE9B7D4),
+                        Color(0xFFF5DBE9),
+                        Color(0xFF2B1233),
+                      ],
+                stops: record.isParasitized
+                    ? const [0.1, 0.34, 0.5, 0.56]
+                    : const [0, 0.46, 0.54, 0.6],
+              ),
       ),
     );
     final bytes = mask ? record.maskBytes : record.imageBytes;

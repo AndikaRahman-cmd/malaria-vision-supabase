@@ -396,35 +396,14 @@ class _LabWorkspaceScreenState extends State<LabWorkspaceScreen> {
         titleSpacing: 18,
         elevation: 0,
         backgroundColor: Colors.white,
-        title: Column(
+        title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Text('MalariaVision', style: AppTheme.titleMedium),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryTealLight,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'Kelompok 4',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryTeal,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const Text(
-              'Evaluasi Segmentasi Sel & Ekstraksi Fitur PCD',
+            Text('MalariaVision', style: AppTheme.titleMedium),
+            Text(
+              'Kelompok 4 • Segmentasi Sel Malaria',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
             ),
           ],

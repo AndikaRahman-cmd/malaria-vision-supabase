@@ -88,7 +88,7 @@ class UserProfile {
   factory UserProfile.fromMap(Map<String, dynamic> m) => UserProfile(
     id: m['id'].toString(),
     fullName: (m['full_name'] ?? '').toString(),
-    role: (m['role'] ?? 'Mahasiswa').toString(),
+    role: (m['role'] ?? 'Tenaga Medis').toString(),
   );
 }
 

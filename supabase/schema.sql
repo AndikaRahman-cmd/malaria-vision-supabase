@@ -8,7 +8,7 @@
 create table if not exists public.profiles (
   id         uuid primary key references auth.users (id) on delete cascade,
   full_name  text not null default '',
-  role       text not null default 'Mahasiswa',
+  role       text not null default 'Tenaga Medis',
   created_at timestamptz not null default now()
 );
 
@@ -45,7 +45,7 @@ begin
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', ''),
-    coalesce(new.raw_user_meta_data ->> 'role', 'Mahasiswa')
+    coalesce(new.raw_user_meta_data ->> 'role', 'Tenaga Medis')
   )
   on conflict (id) do nothing;
   return new;
@@ -107,3 +107,33 @@ create policy "scan_images_update_own" on storage.objects
 create policy "scan_images_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'scan-images' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- =====================================================================
+-- 6) TABEL PASIEN (CRUD utama)  -- jalankan bagian ini juga
+-- =====================================================================
+create table if not exists public.patients (
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null references auth.users (id) on delete cascade,
+  medical_record_no text not null,
+  full_name         text not null,
+  age               int  not null check (age between 0 and 120),
+  gender            text not null check (gender in ('L','P')),
+  complaint         text,
+  created_at        timestamptz not null default now(),
+  unique (user_id, medical_record_no)
+);
+
+alter table public.patients enable row level security;
+
+drop policy if exists "patients_select_own" on public.patients;
+drop policy if exists "patients_insert_own" on public.patients;
+drop policy if exists "patients_update_own" on public.patients;
+drop policy if exists "patients_delete_own" on public.patients;
+create policy "patients_select_own" on public.patients
+  for select using (auth.uid() = user_id);
+create policy "patients_insert_own" on public.patients
+  for insert with check (auth.uid() = user_id);
+create policy "patients_update_own" on public.patients
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "patients_delete_own" on public.patients
+  for delete using (auth.uid() = user_id);

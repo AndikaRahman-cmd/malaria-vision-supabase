@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../history_screen.dart';
 import '../lab_workspace_screen.dart';
+import '../patients_screen.dart';
 import '../profile_screen.dart';
 import 'home_screen.dart';
 
-/// Kerangka utama dengan bottom navigation: Beranda, Scan, Riwayat, Profil.
+/// Kerangka utama dengan bottom navigation:
+/// Beranda, Scan, Riwayat, Pasien (CRUD), Profil.
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -22,11 +24,23 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      HomeScreen(onOpenScan: () => _goTo(1), onOpenHistory: () => _goTo(2)),
+      HomeScreen(
+        onOpenScan: () => _goTo(1),
+        onOpenHistory: () => _goTo(2),
+        onOpenPatients: () => _goTo(3),
+      ),
       const LabWorkspaceScreen(),
       const HistoryScreen(),
+      const PatientsScreen(),
       const ProfileScreen(),
     ];
+
+    Widget dest(IconData icon, IconData selected, String label) =>
+        NavigationDestination(
+          icon: Icon(icon),
+          selectedIcon: Icon(selected, color: AppTheme.primaryTeal),
+          label: label,
+        );
 
     return Scaffold(
       body: IndexedStack(index: _index, children: pages),
@@ -50,30 +64,16 @@ class _MainShellState extends State<MainShell> {
           selectedIndex: _index,
           onDestinationSelected: _goTo,
           height: 64,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.space_dashboard_outlined),
-              selectedIcon: Icon(
-                Icons.space_dashboard,
-                color: AppTheme.primaryTeal,
-              ),
-              label: 'Beranda',
+          destinations: [
+            dest(
+              Icons.space_dashboard_outlined,
+              Icons.space_dashboard,
+              'Beranda',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.biotech_outlined),
-              selectedIcon: Icon(Icons.biotech, color: AppTheme.primaryTeal),
-              label: 'Scan',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history, color: AppTheme.primaryTeal),
-              label: 'Riwayat',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person, color: AppTheme.primaryTeal),
-              label: 'Profil',
-            ),
+            dest(Icons.biotech_outlined, Icons.biotech, 'Scan'),
+            dest(Icons.history_outlined, Icons.history, 'Riwayat'),
+            dest(Icons.people_outline, Icons.people, 'Pasien'),
+            dest(Icons.person_outline, Icons.person, 'Profil'),
           ],
         ),
       ),
