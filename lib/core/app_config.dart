@@ -1,27 +1,30 @@
-/// Konfigurasi Supabase.
+import 'constants/app_constants.dart';
+
+/// Konfigurasi aplikasi & Supabase.
 ///
-/// Isi nilai di bawah ini (atau kirim lewat --dart-define saat run):
-///   flutter run --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
+/// Kirim lewat --dart-define saat run untuk mode Supabase:
+///   flutter run --dart-define=USE_DUMMY=false \
+///               --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
 ///               --dart-define=SUPABASE_ANON_KEY=eyJ...
-///
-/// URL & anon key ada di Supabase Dashboard > Project Settings > API.
-/// JANGAN pernah memasukkan service_role key ke aplikasi mobile.
 class AppConfig {
   AppConfig._();
 
   /// MODE DATA DUMMY (default: aktif).
-  /// Aplikasi berjalan penuh tanpa Supabase & tanpa backend: akun, riwayat,
-  /// dan hasil analisis memakai data contoh di memori HP.
-  /// Matikan saat backend/Supabase sudah siap:
-  ///   flutter run --dart-define=USE_DUMMY=false
   static const bool useDummyData = bool.fromEnvironment(
     'USE_DUMMY',
     defaultValue: true,
   );
 
-  /// Akun demo untuk mode dummy.
-  static const String demoEmail = 'demo@malaria.app';
-  static const String demoPassword = '123456';
+  /// Akun demo untuk kedua peran resmi (DESIGN.md 1.2).
+  static const String demoPublicEmail = 'umum@cytomal.app';
+  static const String demoPublicPassword = '123456';
+
+  static const String demoResearcherEmail = 'peneliti@cytomal.app';
+  static const String demoResearcherPassword = '123456';
+
+  /// Alias kompatibilitas dengan akun demo sebelumnya.
+  static const String demoEmail = demoResearcherEmail;
+  static const String demoPassword = demoResearcherPassword;
 
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
@@ -33,13 +36,12 @@ class AppConfig {
     defaultValue: 'YOUR-ANON-PUBLIC-KEY',
   );
 
-  /// Nama bucket Storage untuk foto hasil scan.
   static const String storageBucket = 'scan-images';
 
   static bool get isSupabaseConfigured =>
       !supabaseUrl.contains('YOUR-PROJECT-REF') &&
       !supabaseAnonKey.contains('YOUR-ANON-PUBLIC-KEY');
 
-  /// Aplikasi ini hanya untuk tenaga medis.
-  static const List<String> roles = ['Tenaga Medis'];
+  /// Hanya dua peran pengguna sesuai DESIGN.md 1.2 (tidak ada Admin).
+  static const List<String> roles = AppConstants.allowedRoles;
 }

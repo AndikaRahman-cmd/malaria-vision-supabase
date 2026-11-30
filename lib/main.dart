@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/constants/app_constants.dart';
+import 'core/theme/app_theme.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/main/main_shell.dart';
 import 'screens/setup_required_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/auth_service.dart';
 import 'services/dummy_store.dart';
-import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,17 +21,17 @@ Future<void> main() async {
     );
   }
 
-  runApp(const MalariaVisionApp());
+  runApp(const CytoMalApp());
 }
 
-/// Entry point aplikasi MalariaVision Lab.
-class MalariaVisionApp extends StatelessWidget {
-  const MalariaVisionApp({super.key});
+/// Entry point aplikasi CytoMal — Intelligent Malaria Detection.
+class CytoMalApp extends StatelessWidget {
+  const CytoMalApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MalariaVision Lab',
+      title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: (AppConfig.useDummyData || AppConfig.isSupabaseConfigured)
@@ -40,7 +41,7 @@ class MalariaVisionApp extends StatelessWidget {
   }
 }
 
-/// Menentukan halaman berdasarkan status login (sesi Supabase).
+/// Menentukan halaman berdasarkan status sesi autentikasi.
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 

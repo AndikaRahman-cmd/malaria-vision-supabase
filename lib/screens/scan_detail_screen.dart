@@ -1,43 +1,67 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/constants/app_constants.dart';
+import '../core/theme/app_theme.dart';
 import '../models/scan_record.dart';
 import '../services/scan_service.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
+import '../shared/components/app_components.dart';
+import 'research_note_form_screen.dart';
 
-/// Detail satu hasil scan: citra, mask, fitur, waktu proses, catatan.
+/// Halaman Detail Riwayat Deteksi (DESIGN.md 9.7, 9.8, 10).
+/// Hasil prediksi & skor keyakinan bersifat read-only agar tidak dimanipulasi manual.
 class ScanDetailScreen extends StatefulWidget {
   final ScanRecord record;
-  const ScanDetailScreen({super.key, required this.record});
+  final bool isResearcher;
+
+  const ScanDetailScreen({
+    super.key,
+    required this.record,
+    required this.isResearcher,
+  });
 
   @override
   State<ScanDetailScreen> createState() => _ScanDetailScreenState();
 }
 
 class _ScanDetailScreenState extends State<ScanDetailScreen> {
-  late String? _sampleCode = widget.record.sampleCode;
-  late String? _notes = widget.record.notes;
+  late ScanRecord _r;
   bool _showMask = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _r = widget.record;
+  }
+
   Future<void> _editNotes() async {
-    final codeCtrl = TextEditingController(text: _sampleCode ?? '');
-    final notesCtrl = TextEditingController(text: _notes ?? '');
+    final codeCtrl = TextEditingController(text: _r.sampleCode ?? '');
+    final notesCtrl = TextEditingController(text: _r.notes ?? '');
+
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Catatan Sampel', style: AppTheme.titleMedium),
+        title: const Text('Ubah Catatan Sampel', style: AppTextStyles.h4),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: codeCtrl,
-              decoration: appInputDecoration('Kode sampel / ID pasien'),
+              decoration: const InputDecoration(
+                labelText: 'Kode Sampel',
+                hintText: 'Contoh: SLD-MAL-4029',
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: notesCtrl,
-              maxLines: 4,
-              decoration: appInputDecoration('Catatan'),
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Catatan',
+                hintText: 'Tambahkan catatan pengamatan...',
+              ),
             ),
           ],
         ),
@@ -46,239 +70,405 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Batal'),
           ),
-          TextButton(
+          ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(minimumSize: const Size(0, 42)),
             child: const Text('Simpan'),
           ),
         ],
       ),
     );
+
     if (saved != true) return;
     try {
       await ScanService.updateNotes(
-        widget.record.id,
+        _r.id,
         sampleCode: codeCtrl.text,
         notes: notesCtrl.text,
       );
       if (!mounted) return;
       setState(() {
-        _sampleCode = codeCtrl.text.trim().isEmpty
+        _r.sampleCode = codeCtrl.text.trim().isEmpty
             ? null
             : codeCtrl.text.trim();
-        _notes = notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim();
+        _r.notes = notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim();
       });
+      showAppSnackBar(
+        context,
+        'Catatan sampel berhasil diperbarui.',
+        isSuccess: true,
+      );
     } catch (e) {
-      if (mounted) showSnack(context, cleanError(e), error: true);
+      if (mounted) {
+        showAppSnackBar(context, 'Gagal memperbarui catatan: $e', isError: true);
+      }
     }
   }
 
-  Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus scan ini?'),
-        content: const Text('Data akan dihapus permanen.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Hapus',
-              style: TextStyle(color: AppTheme.statusParasitized),
-            ),
-          ),
-        ],
-      ),
+  Future<void> _deleteRecord() async {
+    final ok = await showAppConfirmationDialog(
+      context,
+      title: 'Hapus Riwayat Ini?',
+      message:
+          'Riwayat pemeriksaan ini akan dihapus permanen dan tidak dapat dikembalikan.',
+      confirmLabel: 'Hapus',
+      isDestructive: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     try {
-      await ScanService.delete(widget.record);
-      if (mounted) Navigator.pop(context);
+      await ScanService.delete(_r);
+      if (!mounted) return;
+      showAppSnackBar(context, 'Riwayat berhasil dihapus.', isSuccess: true);
+      Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) showSnack(context, cleanError(e), error: true);
+      if (mounted) {
+        showAppSnackBar(context, 'Gagal menghapus riwayat: $e', isError: true);
+      }
     }
   }
 
-  Map<String, dynamic> _group(String key) => Map<String, dynamic>.from(
-    (widget.record.features[key] as Map?) ?? const {},
-  );
+  Future<void> _exportJson() async {
+    final data = {
+      'id': _r.id,
+      'sample_code': _r.sampleCode,
+      'prediction': _r.prediction,
+      'confidence': _r.confidence,
+      'method': _r.method,
+      'classifier': _r.classifier,
+      'is_production_model': _r.isProductionModel,
+      'mask_status': _r.maskStatus,
+      'notes': _r.notes,
+      'features': _r.features,
+      'timing': _r.timing,
+      'created_at': _r.createdAt.toIso8601String(),
+    };
+    await Clipboard.setData(
+      ClipboardData(text: const JsonEncoder.withIndent('  ').convert(data)),
+    );
+    if (mounted) {
+      showAppSnackBar(
+        context,
+        'Data detail hasil (JSON) disalin ke papan klip.',
+        isSuccess: true,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.record;
-    final color = r.isParasitized
-        ? AppTheme.statusParasitized
-        : AppTheme.statusUninfected;
+    final hasMask = _r.maskBytes != null || (_r.maskUrl?.isNotEmpty ?? false);
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Detail Hasil', style: AppTheme.titleMedium),
+        title: const Text('Detail Pemeriksaan'),
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         actions: [
           IconButton(
+            tooltip: 'Ubah catatan',
+            icon: const Icon(Icons.edit_note_outlined, size: 22),
             onPressed: _editNotes,
-            icon: const Icon(Icons.edit_note_outlined),
-            tooltip: 'Catatan',
           ),
-          IconButton(
-            onPressed: _delete,
-            icon: const Icon(
-              Icons.delete_outline,
-              color: AppTheme.statusParasitized,
+          if (widget.isResearcher)
+            IconButton(
+              tooltip: 'Ekspor JSON',
+              icon: const Icon(Icons.ios_share_rounded, size: 20),
+              onPressed: _exportJson,
             ),
-            tooltip: 'Hapus',
+          IconButton(
+            tooltip: 'Hapus riwayat',
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              size: 21,
+              color: AppColors.danger,
+            ),
+            onPressed: _deleteRecord,
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: Container(
-                color: AppTheme.viewportBg,
-                child: InteractiveViewer(
-                  maxScale: 4,
-                  child: RecordImage(
-                    record: r,
-                    mask: _showMask,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-            ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageHorizontal,
+            AppSpacing.sm,
+            AppSpacing.pageHorizontal,
+            AppSpacing.xxxl,
           ),
-          const SizedBox(height: 10),
-          Center(
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Citra asli')),
-                ButtonSegment(value: true, label: Text('Mask')),
-              ],
-              selected: {_showMask},
-              onSelectionChanged: (s) => setState(() => _showMask = s.first),
-            ),
-          ),
-          const SizedBox(height: 14),
-          AppCard(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Gambar asli vs Mask AI (berlabel jelas sesuai DESIGN.md 14)
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    PredictionChip(parasitized: r.isParasitized),
-                    const SizedBox(height: 8),
-                    Text(
-                      r.isParasitized ? 'Parasitized (+1)' : 'Uninfected (0)',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: color,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _showMask ? 'Visualisasi Mask AI' : 'Citra Asli',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.deepNavy,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (widget.isResearcher && hasMask)
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _showMask = !_showMask),
+                            child: Text(
+                              _showMask ? 'Lihat Citra Asli' : 'Lihat Mask AI',
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${r.method.toUpperCase()} • ${r.classifier.toUpperCase()} • ${formatDateTime(r.createdAt)}',
-                      style: AppTheme.metricLabel,
+                    const SizedBox(height: AppSpacing.sm),
+                    RecordImage(
+                      bytes: _showMask ? _r.maskBytes : _r.imageBytes,
+                      url: _showMask ? _r.maskUrl : _r.imageUrl,
+                      isParasitized: _r.isParasitized,
+                      width: double.infinity,
+                      height: 210,
+                      fit: BoxFit.contain,
                     ),
                   ],
                 ),
-                Text(
-                  '${r.confidence.toStringAsFixed(1)}%',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: color,
-                    fontFeatures: AppTheme.tabularFeature,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Ringkasan Prediksi
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _r.isParasitized
+                        ? AppStatusBadge.parasitized(
+                            technical: widget.isResearcher,
+                          )
+                        : AppStatusBadge.uninfected(
+                            technical: widget.isResearcher,
+                          ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      _r.sampleCode ?? 'Sampel Pemeriksaan',
+                      style: AppTextStyles.h3.copyWith(
+                        color: AppColors.deepNavy,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      formatDateTime(_r.createdAt),
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.blueTint,
+                        borderRadius: AppRadius.buttonRadius,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Tingkat Keyakinan Model',
+                                style: AppTextStyles.label.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${_r.confidence.toStringAsFixed(1)}%',
+                                style: AppTextStyles.h4.copyWith(
+                                  color: AppColors.primaryBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Bukan probabilitas diagnosis medis. Konfirmasi selalu melalui tenaga kesehatan.',
+                            style: AppTextStyles.small,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _KeyValueRow(
+                      label: 'Model / Metode',
+                      value:
+                          '${_r.method.toUpperCase()} • ${_r.classifier.toUpperCase()}',
+                    ),
+                    const SizedBox(height: 6),
+                    _KeyValueRow(
+                      label: 'Status Model',
+                      value: _r.isProductionModel
+                          ? 'Model Produksi (.pkl)'
+                          : 'Simulasi / Heuristik',
+                    ),
+                    if (_r.notes != null && _r.notes!.isNotEmpty) ...[
+                      const Divider(height: 24, color: AppColors.border),
+                      Text(
+                        'Catatan',
+                        style: AppTextStyles.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(_r.notes!, style: AppTextStyles.body),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Konten spesifik peran
+              if (!widget.isResearcher) ...[
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Anjuran Tindak Lanjut',
+                        style: AppTextStyles.bodySemiBold.copyWith(
+                          color: AppColors.deepNavy,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        AppConstants.aiDisclaimerFull,
+                        style: AppTextStyles.body.copyWith(
+                          color: AppColors.textSecondary,
+                          height: 1.55,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                if (_r.features.isNotEmpty) ...[
+                  _buildFeaturesCard(),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
+                AppSecondaryButton(
+                  label: 'Buat Catatan Riset dari Hasil Ini',
+                  icon: Icons.note_add_outlined,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ResearchNoteFormScreen(
+                        initialScanId: _r.id,
+                        initialSampleCode: _r.sampleCode,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                AppCard(
+                  color: AppColors.infoTint,
+                  borderColor: AppColors.softBlue.withValues(alpha: 0.45),
+                  child: Text(
+                    AppConstants.aiDisclaimerShort,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.deepNavy,
+                    ),
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-          if (!r.isProductionModel) ...[
-            const SizedBox(height: 8),
-            const _HeuristicNote(),
-          ],
-          const SizedBox(height: 14),
-          const SectionLabel('Sampel'),
-          AppCard(
-            onTap: _editNotes,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _kv('Kode sampel', _sampleCode ?? '—'),
-                const SizedBox(height: 6),
-                Text(
-                  _notes ?? 'Ketuk untuk menambah catatan.',
-                  style: AppTheme.bodyRegular,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          const SectionLabel('Status segmentasi'),
-          AppCard(child: Text(r.maskStatus ?? '—', style: AppTheme.bodyMedium)),
-          const SizedBox(height: 14),
-          _featureCard('Bentuk', _group('shape')),
-          _featureCard('Warna', _group('color')),
-          _featureCard('Tekstur', _group('texture')),
-          _featureCard('Waktu proses (ms)', r.timing),
-          const SizedBox(height: 6),
-          const DisclaimerBanner(),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _kv(String k, String v) => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      Text(k, style: AppTheme.metricLabel),
-      Text(v, style: AppTheme.metricValue),
-    ],
-  );
-
-  Widget _featureCard(String title, Map<String, dynamic> data) {
-    if (data.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+  Widget _buildFeaturesCard() {
+    final groups = <String, String>{
+      'shape': 'Fitur Bentuk (Shape)',
+      'color': 'Fitur Warna (CIE Lab)',
+      'texture': 'Fitur Tekstur (GLCM & LBP)',
+    };
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SectionLabel(title),
-          AppCard(
-            child: Column(
-              children: data.entries.map((e) {
-                final v = e.value;
-                final text = v is num
-                    ? (v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(3))
-                    : v.toString();
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: _kv(e.key, text),
-                );
-              }).toList(),
+          Text(
+            'Parameter Teknis Hasil Ekstraksi',
+            style: AppTextStyles.bodySemiBold.copyWith(
+              color: AppColors.deepNavy,
             ),
           ),
+          const SizedBox(height: AppSpacing.md),
+          ...groups.entries.map((entry) {
+            final raw = _r.features[entry.key];
+            if (raw is! Map || raw.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.value,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primaryBlue,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...raw.entries.map(
+                    (kv) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: _KeyValueRow(
+                        label: kv.key.toString(),
+                        value: kv.value is num
+                            ? (kv.value as num).toStringAsFixed(3)
+                            : kv.value.toString(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          if (_r.timing.isNotEmpty) ...[
+            const Divider(color: AppColors.border),
+            const SizedBox(height: 6),
+            _KeyValueRow(
+              label: 'Total Latensi',
+              value: '${_r.timing['total_ms'] ?? '-'} ms',
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _HeuristicNote extends StatelessWidget {
-  const _HeuristicNote();
+class _KeyValueRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _KeyValueRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
-      'Prediksi dibuat dengan mode heuristik (model .pkl belum dimuat di backend).',
-      style: TextStyle(fontSize: 11, color: AppTheme.warningAmber),
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: AppTextStyles.caption)),
+        Text(
+          value,
+          style: AppTextStyles.caption.copyWith(
+            color: AppColors.deepNavy,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

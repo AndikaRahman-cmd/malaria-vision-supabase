@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_config.dart';
+import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/common_widgets.dart';
+import '../../shared/components/app_components.dart';
+import '../../shared/widgets/app_icons.dart';
 import 'auth_layout.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
+/// Halaman Login bergaya modern clinical (referensi CareSync + DESIGN.md 9.3).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -16,184 +19,305 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
-    _email.dispose();
-    _password.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
     try {
-      await AuthService.signIn(email: _email.text, password: _password.text);
-      // AuthGate akan otomatis mengganti halaman setelah sesi aktif.
+      await AuthService.signIn(
+        email: _emailCtrl.text,
+        password: _passCtrl.text,
+      );
     } catch (e) {
-      if (mounted) showSnack(context, cleanError(e), error: true);
+      if (mounted) {
+        setState(() => _errorMessage = cleanErrorMessage(e));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _forgotPassword() async {
-    final ctrl = TextEditingController(text: _email.text);
-    final email = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reset Password', style: AppTheme.titleMedium),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Masukkan email akunmu. Kami kirim tautan untuk mengatur ulang password.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: appInputDecoration('Email', icon: Icons.mail_outline),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Kirim'),
-          ),
-        ],
-      ),
-    );
-    if (email == null || email.trim().isEmpty) return;
-    try {
-      await AuthService.sendPasswordReset(email);
-      if (mounted)
-        showSnack(context, 'Tautan reset password dikirim ke $email');
-    } catch (e) {
-      if (mounted) showSnack(context, cleanError(e), error: true);
-    }
+  Future<void> _quickDemoSignIn(String email, String password) async {
+    _emailCtrl.text = email;
+    _passCtrl.text = password;
+    await _submit();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AuthLayout(
-      title: 'Selamat Datang',
-      subtitle: 'Masuk untuk menyimpan riwayat analisis sel darah malariamu.',
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email],
-              textInputAction: TextInputAction.next,
-              decoration: appInputDecoration('Email', icon: Icons.mail_outline),
-              validator: validateEmail,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _password,
-              obscureText: _obscure,
-              autofillHints: const [AutofillHints.password],
-              textInputAction: TextInputAction.done,
-              onFieldSubmitted: (_) => _submit(),
-              decoration: appInputDecoration(
-                'Password',
-                icon: Icons.lock_outline,
-                suffix: IconButton(
-                  icon: Icon(
-                    _obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 19,
-                  ),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
-              ),
-              validator: validatePassword,
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _forgotPassword,
-                child: const Text('Lupa password?'),
-              ),
-            ),
-            const SizedBox(height: 4),
-            PrimaryButton(
-              label: 'Masuk',
-              loading: _loading,
-              onPressed: _submit,
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text(
-                  'Belum punya akun?',
-                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                  ),
-                  child: const Text('Daftar'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (AppConfig.useDummyData) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryTealLight,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.pageHorizontal,
+            vertical: AppSpacing.xl,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
-                      Icons.science_outlined,
-                      size: 17,
-                      color: AppTheme.primaryTealDark,
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Mode demo (data dummy).\nAkun: ${AppConfig.demoEmail} / ${AppConfig.demoPassword}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.primaryTealDark,
-                          height: 1.4,
-                        ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // Ilustrasi medis ala layar Log in CareSync
+                    const Center(
+                      child: ClinicalIllustration(
+                        type: ClinicalArtType.doctorLogin,
+                        width: 200,
+                        height: 148,
                       ),
                     ),
-                    TextButton(
-                      onPressed: () {
-                        _email.text = AppConfig.demoEmail;
-                        _password.text = AppConfig.demoPassword;
-                      },
-                      child: const Text('Isi otomatis'),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      'Masuk',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.h1.copyWith(
+                        color: AppColors.primaryBlue,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Masuk ke akun CytoMal untuk mulai deteksi dan menyimpan riwayat pemeriksaan.',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xxl),
+
+                    if (_errorMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerTint,
+                          borderRadius: AppRadius.inputRadius,
+                          border: Border.all(
+                            color: AppColors.danger.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.error_outline_rounded,
+                              size: 18,
+                              color: AppColors.danger,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+
+                    AppInputField(
+                      label: 'Alamat Email',
+                      hint: 'Masukkan alamat email Anda',
+                      controller: _emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      validator: validateEmail,
+                    ),
+                    const SizedBox(height: AppSpacing.formFieldGap),
+                    AppInputField(
+                      label: 'Kata Sandi',
+                      hint: 'Masukkan kata sandi',
+                      controller: _passCtrl,
+                      obscureText: _obscure,
+                      textInputAction: TextInputAction.done,
+                      validator: validatePassword,
+                      onFieldSubmitted: (_) => _submit(),
+                      suffixIcon: IconButton(
+                        tooltip: _obscure
+                            ? 'Tampilkan kata sandi'
+                            : 'Sembunyikan kata sandi',
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20,
+                          color: AppColors.textSecondary,
+                        ),
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _loading
+                            ? null
+                            : () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const ForgotPasswordScreen(),
+                                ),
+                              ),
+                        child: const Text('Lupa Kata Sandi?'),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+
+                    AppPrimaryButton(
+                      label: 'Masuk',
+                      loading: _loading,
+                      onPressed: _submit,
+                    ),
+
+                    if (AppConfig.useDummyData) ...[
+                      const SizedBox(height: AppSpacing.xxl),
+                      Row(
+                        children: [
+                          const Expanded(child: Divider(color: AppColors.border)),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                            ),
+                            child: Text(
+                              'atau coba akun demo',
+                              style: AppTextStyles.caption,
+                            ),
+                          ),
+                          const Expanded(child: Divider(color: AppColors.border)),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _DemoRoleButton(
+                              title: 'Masyarakat',
+                              icon: Icons.person_outline_rounded,
+                              onTap: _loading
+                                  ? null
+                                  : () => _quickDemoSignIn(
+                                      AppConfig.demoPublicEmail,
+                                      AppConfig.demoPublicPassword,
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: _DemoRoleButton(
+                              title: 'Peneliti',
+                              icon: Icons.biotech_outlined,
+                              onTap: _loading
+                                  ? null
+                                  : () => _quickDemoSignIn(
+                                      AppConfig.demoResearcherEmail,
+                                      AppConfig.demoResearcherPassword,
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+
+                    const SizedBox(height: AppSpacing.xxl),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Belum punya akun? ',
+                          style: AppTextStyles.body.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: _loading
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const RegisterScreen(),
+                                  ),
+                                ),
+                          child: Text(
+                            'Daftar',
+                            style: AppTextStyles.bodySemiBold.copyWith(
+                              color: AppColors.primaryBlue,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DemoRoleButton extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  const _DemoRoleButton({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      borderRadius: AppRadius.buttonRadius,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.buttonRadius,
+        child: Container(
+          height: 48,
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.buttonRadius,
+            border: Border.all(color: AppColors.border),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: AppColors.primaryBlue),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.label.copyWith(
+                    color: AppColors.deepNavy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ],
-            const DisclaimerBanner(),
-          ],
+          ),
         ),
       ),
     );

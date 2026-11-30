@@ -137,3 +137,35 @@ create policy "patients_update_own" on public.patients
   for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "patients_delete_own" on public.patients
   for delete using (auth.uid() = user_id);
+
+-- =====================================================================
+-- 7) TABEL DOKUMENTASI PENELITIAN (khusus peran Peneliti - DESIGN.md 9.9)
+-- =====================================================================
+create table if not exists public.research_notes (
+  id                 uuid primary key default gen_random_uuid(),
+  user_id            uuid not null references auth.users (id) on delete cascade,
+  title              text not null,
+  category           text not null default 'Evaluasi Segmentasi',
+  summary            text not null default '',
+  methodology        text not null default '',
+  observation        text not null default '',
+  linked_scan_id     uuid references public.scans (id) on delete set null,
+  linked_sample_code text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+alter table public.research_notes enable row level security;
+
+drop policy if exists "research_notes_select_own" on public.research_notes;
+drop policy if exists "research_notes_insert_own" on public.research_notes;
+drop policy if exists "research_notes_update_own" on public.research_notes;
+drop policy if exists "research_notes_delete_own" on public.research_notes;
+create policy "research_notes_select_own" on public.research_notes
+  for select using (auth.uid() = user_id);
+create policy "research_notes_insert_own" on public.research_notes
+  for insert with check (auth.uid() = user_id);
+create policy "research_notes_update_own" on public.research_notes
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "research_notes_delete_own" on public.research_notes
+  for delete using (auth.uid() = user_id);

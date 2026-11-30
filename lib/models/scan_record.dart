@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../core/constants/app_constants.dart';
+
 /// Satu baris riwayat scan yang tersimpan di tabel `scans` Supabase.
 class ScanRecord {
   final String id;
@@ -85,11 +87,38 @@ class UserProfile {
     required this.role,
   });
 
-  factory UserProfile.fromMap(Map<String, dynamic> m) => UserProfile(
-    id: m['id'].toString(),
-    fullName: (m['full_name'] ?? '').toString(),
-    role: (m['role'] ?? 'Tenaga Medis').toString(),
-  );
+  bool get isResearcher =>
+      role.toLowerCase().contains('peneliti') ||
+      role.toLowerCase().contains('research');
+
+  String get normalizedRole =>
+      isResearcher ? AppConstants.roleResearcher : AppConstants.rolePublic;
+
+  String get firstName {
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty) return 'Pengguna';
+    return trimmed.split(RegExp(r'\s+')).first;
+  }
+
+  String get initials {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return 'CM';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  factory UserProfile.fromMap(Map<String, dynamic> m) {
+    final rawRole = (m['role'] ?? AppConstants.rolePublic).toString();
+    // Map legacy 'Tenaga Medis' role cleanly to Peneliti so existing accounts keep clinical access
+    final mappedRole = rawRole == 'Tenaga Medis'
+        ? AppConstants.roleResearcher
+        : rawRole;
+    return UserProfile(
+      id: m['id'].toString(),
+      fullName: (m['full_name'] ?? '').toString(),
+      role: mappedRole,
+    );
+  }
 }
 
 String formatDateTime(DateTime d) {
@@ -109,4 +138,22 @@ String formatDateTime(DateTime d) {
   ];
   String two(int n) => n.toString().padLeft(2, '0');
   return '${d.day} ${bulan[d.month - 1]} ${d.year} • ${two(d.hour)}:${two(d.minute)}';
+}
+
+String formatDateShort(DateTime d) {
+  const bulan = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  return '${d.day} ${bulan[d.month - 1]} ${d.year}';
 }

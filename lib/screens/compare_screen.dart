@@ -1,17 +1,15 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../core/app_config.dart';
+import '../core/theme/app_theme.dart';
+import '../models/segmentation_result.dart';
 import '../services/api_service.dart';
 import '../services/dummy_store.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
+import '../shared/components/app_components.dart';
 
-/// Jalankan satu citra pada keempat metode (B0/B1/B2/P1) dan bandingkan hasilnya.
-/// Ini inti riset: pengaruh metode segmentasi terhadap fitur & klasifikasi.
+/// Halaman Bandingkan 4 Metode Segmentasi (B0, B1, B2, P1) khusus Peneliti.
 class CompareScreen extends StatefulWidget {
   const CompareScreen({super.key});
 
@@ -20,16 +18,16 @@ class CompareScreen extends StatefulWidget {
 }
 
 class _CompareScreenState extends State<CompareScreen> {
-  final _picker = ImagePicker();
-  Uint8List? _image;
+  final ImagePicker _picker = ImagePicker();
+  ClassifierType _classifier = ClassifierType.svm;
+  Uint8List? _imageBytes;
   Map<String, Map<String, dynamic>>? _results;
-  String _classifier = 'svm';
-  bool _loading = false;
-  bool _usingDummy = false;
+  bool _isSimulation = false;
+  bool _running = false;
 
-  Future<void> _pick(ImageSource source) async {
+  Future<void> _pickImage() async {
     final picked = await _picker.pickImage(
-      source: source,
+      source: ImageSource.gallery,
       maxWidth: 800,
       maxHeight: 800,
     );
@@ -37,295 +35,252 @@ class _CompareScreenState extends State<CompareScreen> {
     final bytes = await picked.readAsBytes();
     if (!mounted) return;
     setState(() {
-      _image = bytes;
+      _imageBytes = bytes;
       _results = null;
     });
-    _run();
   }
 
-  Future<void> _run() async {
-    if (_image == null) return;
-    setState(() => _loading = true);
+  Future<void> _runComparison() async {
+    setState(() => _running = true);
     try {
-      final res = await ApiService.analyzeAllMethods(
-        imageBytes: _image!,
-        classifier: _classifier,
-      );
-      if (mounted) {
-        setState(() {
-          _results = res;
-          _usingDummy = false;
-        });
+      if (_imageBytes != null) {
+        try {
+          final res = await ApiService.analyzeAllMethods(
+            imageBytes: _imageBytes!,
+            classifier: _classifier.code,
+          );
+          if (!mounted) return;
+          setState(() {
+            _results = res;
+            _isSimulation = false;
+            _running = false;
+          });
+          return;
+        } catch (_) {
+          // Fallback ke data perbandingan simulasi yang diberi label jelas
+        }
       }
+      await Future<void>.delayed(const Duration(milliseconds: 550));
+      if (!mounted) return;
+      setState(() {
+        _results = DummyStore.compareDummy(_classifier.code);
+        _isSimulation = true;
+        _running = false;
+      });
     } catch (e) {
-      if (mounted && AppConfig.useDummyData) {
-        setState(() {
-          _results = DummyStore.compareDummy(_classifier);
-          _usingDummy = true;
-        });
-      } else if (mounted) {
-        showSnack(
-          context,
-          'Backend tidak merespons: ${cleanError(e)}',
-          error: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted) return;
+      setState(() => _running = false);
+      showAppSnackBar(context, 'Gagal membandingkan: $e', isError: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Bandingkan Metode', style: AppTheme.titleMedium),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.dns_outlined),
-            tooltip: 'URL server',
-            onPressed: () => showServerUrlDialog(context),
-          ),
-        ],
+        title: const Text('Bandingkan Metode'),
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_image != null)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      height: 180,
-                      child: Image.memory(_image!, fit: BoxFit.cover),
-                    ),
-                  )
-                else
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Text(
-                      'Pilih satu citra sel (sudah di-crop) untuk dianalisis dengan B0, B1, B2, dan P1 sekaligus.',
-                      textAlign: TextAlign.center,
-                      style: AppTheme.bodyRegular,
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                Row(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageHorizontal,
+            AppSpacing.sm,
+            AppSpacing.pageHorizontal,
+            AppSpacing.xxxl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryTeal,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                        ),
-                        icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                        label: const Text('Foto'),
-                        onPressed: _loading
-                            ? null
-                            : () => _pick(ImageSource.camera),
+                    Text(
+                      'Evaluasi Paralel B0, B1, B2 vs P1 K-Means',
+                      style: AppTextStyles.bodySemiBold.copyWith(
+                        color: AppColors.deepNavy,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(
-                          Icons.photo_library_outlined,
-                          size: 16,
+                    const SizedBox(height: 4),
+                    Text(
+                      'Pilih citra sel mikroskopis dan model klasifier untuk membandingkan kinerja keempat metode segmentasi.',
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      children: ClassifierType.values.map((c) {
+                        final sel = _classifier == c;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              right: c == ClassifierType.values.last
+                                  ? 0
+                                  : AppSpacing.sm,
+                            ),
+                            child: InkWell(
+                              onTap: () => setState(() => _classifier = c),
+                              borderRadius: AppRadius.inputRadius,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: sel
+                                      ? AppColors.primaryBlue
+                                      : AppColors.blueTint,
+                                  borderRadius: AppRadius.inputRadius,
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  c.label,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: sel
+                                        ? AppColors.surface
+                                        : AppColors.primaryBlue,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (_imageBytes != null) ...[
+                      ClipRRect(
+                        borderRadius: AppRadius.buttonRadius,
+                        child: Image.memory(
+                          _imageBytes!,
+                          height: 150,
+                          width: double.infinity,
+                          fit: BoxFit.contain,
                         ),
-                        label: const Text('Galeri'),
-                        onPressed: _loading
-                            ? null
-                            : () => _pick(ImageSource.gallery),
                       ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppSecondaryButton(
+                            label: _imageBytes == null
+                                ? 'Pilih Citra'
+                                : 'Ganti Citra',
+                            icon: Icons.photo_library_outlined,
+                            onPressed: _running ? null : _pickImage,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: AppPrimaryButton(
+                            label: 'Bandingkan',
+                            loading: _running,
+                            height: 48,
+                            onPressed: _runComparison,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Center(
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'svm', label: Text('SVM')),
-                      ButtonSegment(value: 'knn', label: Text('KNN')),
-                    ],
-                    selected: {_classifier},
-                    onSelectionChanged: (s) {
-                      setState(() => _classifier = s.first);
-                      _run();
-                    },
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              if (_running)
+                const AppLoadingState(
+                  title: 'Menjalankan 4 metode segmentasi...',
+                )
+              else if (_results != null) ...[
+                if (_isSimulation) ...[
+                  AppCard(
+                    color: AppColors.warningTint,
+                    borderColor: AppColors.warning.withValues(alpha: 0.4),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Text(
+                      'Data Simulasi: Server backend tidak terhubung atau belum ada citra dipilih.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.deepNavy,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                AppCard(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.md,
+                    horizontal: AppSpacing.sm,
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingTextStyle: AppTextStyles.caption.copyWith(
+                        color: AppColors.deepNavy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      dataTextStyle: AppTextStyles.caption.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                      columns: const [
+                        DataColumn(label: Text('Metode')),
+                        DataColumn(label: Text('Prediksi')),
+                        DataColumn(label: Text('Keyakinan')),
+                        DataColumn(label: Text('GLCM')),
+                        DataColumn(label: Text('Waktu')),
+                      ],
+                      rows: SegmentationMethod.values.map((m) {
+                        final row = _results![m.code] ?? const {};
+                        final feat = (row['features'] as Map?) ?? const {};
+                        final tex = (feat['texture'] as Map?) ?? const {};
+                        final timing = (row['timing'] as Map?) ?? const {};
+                        final conf = (row['confidence'] as num?)?.toDouble();
+                        final glcm = (tex['glcm_contrast'] as num?)?.toDouble();
+                        return DataRow(
+                          color: m.isProposed
+                              ? WidgetStateProperty.all(AppColors.blueTint)
+                              : null,
+                          cells: [
+                            DataCell(
+                              Text(
+                                m.shortLabel,
+                                style: TextStyle(
+                                  fontWeight: m.isProposed
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: m.isProposed
+                                      ? AppColors.primaryBlue
+                                      : AppColors.deepNavy,
+                                ),
+                              ),
+                            ),
+                            DataCell(Text((row['prediction'] ?? '-').toString())),
+                            DataCell(
+                              Text(
+                                conf != null
+                                    ? '${conf.toStringAsFixed(1)}%'
+                                    : '-',
+                              ),
+                            ),
+                            DataCell(
+                              Text(glcm != null ? glcm.toStringAsFixed(2) : '-'),
+                            ),
+                            DataCell(Text('${timing['total_ms'] ?? '-'} ms')),
+                          ],
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 14),
-          if (_loading)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(),
-              ),
-            ),
-          if (_results != null) ...[
-            if (_usingDummy)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppTheme.warningAmberBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.warningAmberBorder),
-                ),
-                child: const Text(
-                  'Backend belum terhubung: angka di bawah adalah DATA DUMMY, bukan hasil analisis citra yang dipilih.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF92400E),
-                    height: 1.4,
-                  ),
-                ),
-              ),
-            const SectionLabel('Hasil per metode'),
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  headingRowHeight: 38,
-                  dataRowMinHeight: 38,
-                  dataRowMaxHeight: 44,
-                  columnSpacing: 18,
-                  columns: const [
-                    DataColumn(
-                      label: Text('Metode', style: AppTheme.sectionHeader),
-                    ),
-                    DataColumn(
-                      label: Text('Kelas', style: AppTheme.sectionHeader),
-                    ),
-                    DataColumn(
-                      label: Text('Conf.', style: AppTheme.sectionHeader),
-                      numeric: true,
-                    ),
-                    DataColumn(
-                      label: Text('Area', style: AppTheme.sectionHeader),
-                      numeric: true,
-                    ),
-                    DataColumn(
-                      label: Text('Sirkul.', style: AppTheme.sectionHeader),
-                      numeric: true,
-                    ),
-                    DataColumn(
-                      label: Text(
-                        'GLCM Kontras',
-                        style: AppTheme.sectionHeader,
-                      ),
-                      numeric: true,
-                    ),
-                    DataColumn(
-                      label: Text('ms', style: AppTheme.sectionHeader),
-                      numeric: true,
-                    ),
-                  ],
-                  rows: ['b0', 'b1', 'b2', 'p1'].map((m) {
-                    final r = _results![m]!;
-                    final f = (r['features'] as Map?) ?? const {};
-                    final isP =
-                        r['prediction'].toString().toLowerCase() ==
-                        'parasitized';
-                    String n(dynamic v, [int d = 1]) =>
-                        v is num ? v.toStringAsFixed(d) : '-';
-                    return DataRow(
-                      cells: [
-                        DataCell(
-                          Text(
-                            m == 'p1' ? 'P1 ★' : m.toUpperCase(),
-                            style: AppTheme.tabularMono,
-                          ),
-                        ),
-                        DataCell(PredictionChip(parasitized: isP)),
-                        DataCell(
-                          Text(
-                            '${n(r['confidence'])}%',
-                            style: AppTheme.metricValue,
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            n((f['shape'] as Map?)?['area'], 0),
-                            style: AppTheme.metricValue,
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            n((f['shape'] as Map?)?['circularity'], 3),
-                            style: AppTheme.metricValue,
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            n((f['texture'] as Map?)?['glcm_contrast'], 2),
-                            style: AppTheme.metricValue,
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            n((r['timing'] as Map?)?['total_ms'], 0),
-                            style: AppTheme.metricValue,
-                          ),
-                        ),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 110,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: ['b0', 'b1', 'b2', 'p1'].map((m) {
-                  final b64 = _results![m]!['mask_base64'];
-                  final bytes = b64 == null ? null : _decode(b64.toString());
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Column(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            width: 84,
-                            height: 84,
-                            color: AppTheme.viewportBg,
-                            child: bytes == null
-                                ? null
-                                : Image.memory(bytes, fit: BoxFit.cover),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(m.toUpperCase(), style: AppTheme.tabularMono),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          const DisclaimerBanner(),
-        ],
+        ),
       ),
     );
-  }
-
-  Uint8List? _decode(String b64) {
-    try {
-      return base64Decode(b64);
-    } catch (_) {
-      return null;
-    }
   }
 }
