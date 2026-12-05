@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/segmentation_result.dart';
 
-/// Kartu rincian fitur teknis (Bentuk, Warna & Tekstur, Latensi, dan XAI) khusus Peneliti.
+/// Kartu rincian fitur teknis (Mask QC, Bentuk, Warna & Tekstur, Latensi, dan XAI) khusus Peneliti.
 class FeatureBreakdownCard extends StatefulWidget {
   final SegmentationAnalysisResult analysis;
 
@@ -20,10 +20,13 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
 
   @override
   Widget build(BuildContext context) {
-    final shape = widget.analysis.shape;
-    final texture = widget.analysis.colorTexture;
-    final latency = widget.analysis.latency;
-    final isParasitized = widget.analysis.predictedClass.isInfected;
+    final analysis = widget.analysis;
+    final shape = analysis.shape;
+    final texture = analysis.colorTexture;
+    final latency = analysis.latency;
+    final isParasitized = analysis.predictedClass.isInfected;
+    final hasBreakdownLatency =
+        latency.prepAndSegMs > 0 || latency.featureExtractionMs > 0;
 
     return Container(
       decoration: BoxDecoration(
@@ -74,7 +77,7 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
                     borderRadius: AppRadius.badgeRadius,
                   ),
                   child: Text(
-                    widget.analysis.method.shortLabel,
+                    'P1 + SVM (${analysis.featureCount} fitur)',
                     style: AppTextStyles.small.copyWith(
                       color: AppColors.primaryBlue,
                       fontWeight: FontWeight.w600,
@@ -86,9 +89,43 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
           ),
           const Divider(height: 1, color: AppColors.border),
 
+          if (analysis.decisionScore != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _CompactMetricTile(
+                      label: 'Skor Margin SVM',
+                      value:
+                          '${analysis.decisionScore! >= 0 ? '+' : ''}${analysis.decisionScore!.toStringAsFixed(4)}',
+                      sublabel: analysis.confidenceLevel ?? 'Linear SVM',
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: _CompactMetricTile(
+                      label: 'Status Mask P1',
+                      value: analysis.segFailed ? 'Fallback' : 'Optimal',
+                      sublabel: analysis.segFailed
+                          ? 'Pakai seluruh citra'
+                          : 'K-Means k=3 valid',
+                      isWarning: analysis.segFailed,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.border),
+          ],
+
           _buildCollapsibleSection(
-            title: '1. Geometri & Morfologi',
-            subtitle: 'Area kontur, perimeter, dan sirkularitas sel',
+            title: analysis.hasDetailedFeatures
+                ? '1. Geometri & Morfologi'
+                : '1. Kontrol Kualitas Masker (Mask QC)',
+            subtitle: analysis.hasDetailedFeatures
+                ? 'Area kontur, perimeter, sirkularitas, dan rasio area sel'
+                : 'Rasio area masker P1 dan sirkularitas kontur sel',
             isExpanded: _geometryExpanded,
             onToggle: () =>
                 setState(() => _geometryExpanded = !_geometryExpanded),
@@ -96,95 +133,122 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
               child: Column(
                 children: [
-                  _buildMetricRow(
-                    label: 'Area Objek',
-                    value: '${shape.area.toStringAsFixed(1)} px²',
-                    subvalue:
-                        'Rasio ${(shape.areaRatio * 100).toStringAsFixed(1)}%',
-                    barFraction: shape.areaRatio.clamp(0.0, 1.0),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildMetricRow(
-                    label: 'Perimeter',
-                    value: '${shape.perimeter.toStringAsFixed(1)} px',
-                    subvalue: 'Panjang tepi',
-                    barFraction: (shape.perimeter / 300.0).clamp(0.0, 1.0),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
+                  if (analysis.hasDetailedFeatures) ...[
+                    _buildMetricRow(
+                      label: 'Area Objek',
+                      value: '${shape.area.toStringAsFixed(1)} px²',
+                      subvalue:
+                          'Rasio ${(shape.areaRatio * 100).toStringAsFixed(1)}%',
+                      barFraction: shape.areaRatio.clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'Perimeter',
+                      value: '${shape.perimeter.toStringAsFixed(1)} px',
+                      subvalue: 'Panjang tepi',
+                      barFraction: (shape.perimeter / 400.0).clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                  ] else ...[
+                    _buildMetricRow(
+                      label: 'Rasio Area Masker',
+                      value: '${(shape.areaRatio * 100).toStringAsFixed(1)}%',
+                      subvalue: shape.areaRatio.toStringAsFixed(4),
+                      barFraction: shape.areaRatio.clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
                   _buildMetricRow(
                     label: 'Sirkularitas (4π·A/P²)',
                     value: shape.circularity.toStringAsFixed(3),
-                    subvalue: shape.circularity > 0.90
+                    subvalue: shape.circularity > 0.85
                         ? 'Kontur reguler'
                         : 'Kontur ireguler',
                     barFraction: shape.circularity.clamp(0.0, 1.0),
-                    highlightColor: shape.circularity > 0.90
+                    highlightColor: shape.circularity > 0.85
                         ? AppColors.success
                         : null,
                   ),
+                  if (shape.solidity != null) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'Soliditas (Area/Hull)',
+                      value: shape.solidity!.toStringAsFixed(3),
+                      subvalue: 'Kepadatan kontur',
+                      barFraction: shape.solidity!.clamp(0.0, 1.0),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          const Divider(height: 1, color: AppColors.border),
 
-          _buildCollapsibleSection(
-            title: '2. Warna CIE Lab & Tekstur (GLCM/LBP)',
-            subtitle: 'Sebaran luminansi, kromatin Giemsa, dan tekstur mikro',
-            isExpanded: _textureExpanded,
-            onToggle: () =>
-                setState(() => _textureExpanded = !_textureExpanded),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-              child: Column(
-                children: [
-                  _buildMetricRow(
-                    label: 'GLCM Contrast',
-                    value: texture.glcmContrast.toStringAsFixed(2),
-                    subvalue: isParasitized
-                        ? 'Kontras tinggi'
-                        : 'Stroma homogen',
-                    barFraction: (texture.glcmContrast / 30.0).clamp(0.0, 1.0),
-                    highlightColor: isParasitized ? AppColors.danger : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildMetricRow(
-                    label: 'GLCM Homogeneity',
-                    value: texture.glcmHomogeneity.toStringAsFixed(3),
-                    subvalue: 'IDM',
-                    barFraction: texture.glcmHomogeneity.clamp(0.0, 1.0),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildMetricRow(
-                    label: 'CIE L* Lightness',
-                    value:
-                        '${texture.meanL.toStringAsFixed(1)} (σ ${texture.stdL.toStringAsFixed(1)})',
-                    subvalue: 'Luminansi',
-                    barFraction: (texture.stdL / 25.0).clamp(0.0, 1.0),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildMetricRow(
-                    label: 'CIE a* Chroma',
-                    value: texture.meanA.toStringAsFixed(2),
-                    subvalue: 'Kromatin Giemsa',
-                    barFraction: (texture.meanA.abs() / 30.0).clamp(0.0, 1.0),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildMetricRow(
-                    label: 'LBP Energy',
-                    value: texture.lbpEnergy.toStringAsFixed(4),
-                    subvalue: 'P=8, R=1',
-                    barFraction: (texture.lbpEnergy / 0.8).clamp(0.0, 1.0),
-                  ),
-                ],
+          if (analysis.hasDetailedFeatures) ...[
+            const Divider(height: 1, color: AppColors.border),
+            _buildCollapsibleSection(
+              title: '2. Warna CIE Lab & Tekstur (GLCM/LBP)',
+              subtitle:
+                  'Sebaran luminansi, kromatin Giemsa, dan tekstur mikro',
+              isExpanded: _textureExpanded,
+              onToggle: () =>
+                  setState(() => _textureExpanded = !_textureExpanded),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Column(
+                  children: [
+                    _buildMetricRow(
+                      label: 'GLCM Contrast (d=1)',
+                      value: texture.glcmContrast.toStringAsFixed(2),
+                      subvalue: isParasitized
+                          ? 'Kontras tinggi'
+                          : 'Stroma homogen',
+                      barFraction: (texture.glcmContrast / 30.0).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                      highlightColor: isParasitized ? AppColors.danger : null,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'GLCM Homogeneity (d=1)',
+                      value: texture.glcmHomogeneity.toStringAsFixed(3),
+                      subvalue: 'IDM',
+                      barFraction: texture.glcmHomogeneity.clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'CIE L* Lightness',
+                      value:
+                          '${texture.meanL.toStringAsFixed(1)} (σ ${texture.stdL.toStringAsFixed(1)})',
+                      subvalue: 'Luminansi',
+                      barFraction: (texture.stdL / 25.0).clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'CIE a* Chroma',
+                      value: texture.meanA.toStringAsFixed(2),
+                      subvalue: 'Kromatin Giemsa',
+                      barFraction: (texture.meanA.abs() / 30.0).clamp(0.0, 1.0),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildMetricRow(
+                      label: 'LBP Uniform Energy',
+                      value: texture.lbpEnergy.toStringAsFixed(4),
+                      subvalue: 'P=8, R=1',
+                      barFraction: (texture.lbpEnergy / 0.8).clamp(0.0, 1.0),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const Divider(height: 1, color: AppColors.border),
+          ],
 
+          const Divider(height: 1, color: AppColors.border),
           _buildCollapsibleSection(
-            title: '3. Waktu Eksekusi Pipeline',
-            subtitle: 'Rincian latensi prapemrosesan hingga klasifikasi',
+            title: analysis.hasDetailedFeatures
+                ? '3. Waktu Eksekusi Pipeline'
+                : '2. Waktu Eksekusi Pipeline',
+            subtitle: 'Latensi pemrosesan P1 + ekstraksi 46 fitur + SVM',
             isExpanded: _latencyExpanded,
             onToggle: () =>
                 setState(() => _latencyExpanded = !_latencyExpanded),
@@ -204,51 +268,53 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  ClipRRect(
-                    borderRadius: AppRadius.badgeRadius,
-                    child: SizedBox(
-                      height: 8,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            flex: latency.prepAndSegMs.clamp(1, 1000),
-                            child: Container(color: AppColors.deepNavy),
-                          ),
-                          Expanded(
-                            flex: latency.featureExtractionMs.clamp(1, 1000),
-                            child: Container(color: AppColors.primaryBlue),
-                          ),
-                          Expanded(
-                            flex: latency.classificationMs.clamp(1, 1000),
-                            child: Container(color: AppColors.softBlue),
-                          ),
-                        ],
+                  if (hasBreakdownLatency) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    ClipRRect(
+                      borderRadius: AppRadius.badgeRadius,
+                      child: SizedBox(
+                        height: 8,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: latency.prepAndSegMs.clamp(1, 1000),
+                              child: Container(color: AppColors.deepNavy),
+                            ),
+                            Expanded(
+                              flex: latency.featureExtractionMs.clamp(1, 1000),
+                              child: Container(color: AppColors.primaryBlue),
+                            ),
+                            Expanded(
+                              flex: latency.classificationMs.clamp(1, 1000),
+                              child: Container(color: AppColors.softBlue),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Wrap(
-                    spacing: AppSpacing.md,
-                    runSpacing: AppSpacing.xs,
-                    children: [
-                      _buildLatencyLegend(
-                        'Praproses',
-                        '${latency.prepAndSegMs} ms',
-                        AppColors.deepNavy,
-                      ),
-                      _buildLatencyLegend(
-                        'Fitur',
-                        '${latency.featureExtractionMs} ms',
-                        AppColors.primaryBlue,
-                      ),
-                      _buildLatencyLegend(
-                        'Inferensi',
-                        '${latency.classificationMs} ms',
-                        AppColors.softBlue,
-                      ),
-                    ],
-                  ),
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        _buildLatencyLegend(
+                          'Praproses & P1',
+                          '${latency.prepAndSegMs} ms',
+                          AppColors.deepNavy,
+                        ),
+                        _buildLatencyLegend(
+                          '46 Fitur',
+                          '${latency.featureExtractionMs} ms',
+                          AppColors.primaryBlue,
+                        ),
+                        _buildLatencyLegend(
+                          'Inferensi SVM',
+                          '${latency.classificationMs} ms',
+                          AppColors.softBlue,
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -285,7 +351,7 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    widget.analysis.xaiExplanation,
+                    analysis.xaiExplanation,
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.textPrimary,
                       height: 1.45,
@@ -423,6 +489,52 @@ class _FeatureBreakdownCardState extends State<FeatureBreakdownCard> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CompactMetricTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String sublabel;
+  final bool isWarning;
+
+  const _CompactMetricTile({
+    required this.label,
+    required this.value,
+    required this.sublabel,
+    this.isWarning = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: isWarning ? AppColors.warningTint : AppColors.blueTint,
+        borderRadius: AppRadius.inputRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTextStyles.small),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.bodySemiBold.copyWith(
+              color: isWarning ? AppColors.warning : AppColors.deepNavy,
+            ),
+          ),
+          Text(
+            sublabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 }

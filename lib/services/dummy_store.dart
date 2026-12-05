@@ -220,10 +220,8 @@ class DummyStore {
     final combos = <(int, SegmentationMethod, ClassifierType, String?, int)>[
       (0, SegmentationMethod.p1, ClassifierType.svm, 'SLD-MAL-4029', 0),
       (2, SegmentationMethod.p1, ClassifierType.svm, 'SLD-MAL-4028', 1),
-      (1, SegmentationMethod.b2, ClassifierType.knn, 'SLD-MAL-4030', 2),
-      (3, SegmentationMethod.b1, ClassifierType.svm, 'SLD-MAL-4027', 3),
-      (0, SegmentationMethod.b0, ClassifierType.svm, 'SLD-MAL-4026', 5),
-      (2, SegmentationMethod.p1, ClassifierType.knn, 'SLD-MAL-4031', 8),
+      (1, SegmentationMethod.p1, ClassifierType.svm, 'SLD-MAL-4030', 2),
+      (3, SegmentationMethod.p1, ClassifierType.svm, 'SLD-MAL-4027', 3),
     ];
 
     final list = <ScanRecord>[];
@@ -312,35 +310,10 @@ class DummyStore {
       },
       'timing': {
         'preprocessing_ms': r.latency.prepAndSegMs,
+        'feature_extraction_ms': r.latency.featureExtractionMs,
         'inference_ms': r.latency.classificationMs,
         'total_ms': r.latency.totalMs,
       },
     };
-  }
-
-  static Map<String, Map<String, dynamic>> compareDummy(String classifier) {
-    final clf = classifier == 'knn' ? ClassifierType.knn : ClassifierType.svm;
-    final sample = MockAnalysisRepository.presetSamples[0];
-    final out = <String, Map<String, dynamic>>{};
-    for (final m in SegmentationMethod.values) {
-      final r = MockAnalysisRepository.evaluate(
-        specimen: sample,
-        method: m,
-        classifier: clf,
-      );
-      out[m.code] = {
-        'prediction': r.predictedClass.isInfected
-            ? 'Parasitized'
-            : 'Uninfected',
-        'confidence': r.confidence,
-        'mask_base64': null,
-        'features': {
-          'shape': {'area': r.shape.area, 'circularity': r.shape.circularity},
-          'texture': {'glcm_contrast': r.colorTexture.glcmContrast},
-        },
-        'timing': {'total_ms': r.latency.totalMs},
-      };
-    }
-    return out;
   }
 }

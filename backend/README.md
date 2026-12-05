@@ -1,70 +1,66 @@
-# Backend API Pengolahan Citra Digital (PCD) Malaria
+# Backend API Klasifikasi Citra Sel Malaria (`P1 + SVM`)
 
-Backend ini mengimplementasikan **Pipeline Pengolahan Citra dan Klasifikasi Sel Malaria** sesuai ketentuan Proyek Kelompok 4:
-- **Tahap 3 Preprocessing**: Resize (128x128), normalisasi, konversi RGB ke CIE L\*a\*b\* dan Grayscale, CLAHE perbaikan kontras terbatas.
-- **Tahap 4 Segmentasi & Morfologi**:
-  - `B0`: Baseline seluruh citra
-  - `B1`: Otsu Thresholding + Opening/Closing
-  - `B2`: Adaptive Thresholding + Morfologi
-  - `P1`: K-Means Color Clustering pada ruang warna CIE Lab (Usulan)
-- **Tahap 5 Ekstraksi Fitur**:
-  - Fitur Bentuk: Luas, Keliling, Circularity, Rasio Area
-  - Fitur Warna: Mean dan Std Dev pada kanal L\*, a\*, b\*, R, G, B
-  - Fitur Tekstur: GLCM (Kontras, Disimilaritas, Homogenitas, Energi, Korelasi) & LBP
-- **Tahap 6 Klasifikasi**:
-  - SVM (RBF / Linear) & KNN (k=3, 5, 7, 9)
+Backend FastAPI ini menjalankan **1 model terbaik hasil penelitian Kelompok 4**:
+- **Praproses**: Resize `128x128` + konversi CIE L\*a\*b\* + CLAHE pada kanal `L*`
+- **Segmentasi P1**: K-Means (`k=3`) pada CIE L\*a\*b\* + pembersihan morfologi (Opening 3x3, Closing 5x5, Fill Holes, Largest CC)
+- **Ekstraksi Fitur**: **46 fitur handcrafted** (6 bentuk, 18 warna RGB/Lab, 12 GLCM, 10 LBP)
+- **Klasifier**: **SVM Linear (`C=10`)** dengan `StandardScaler` dari `malaria_p1_svm.joblib`
 
 ---
 
-## 1. Cara Menjalankan Backend
+## 1. Cara Menjalankan Server API
 
-Buka terminal di root proyek, lalu jalankan:
-```bash
-python backend/app.py
-```
-Server akan berjalan di `http://localhost:5000` (atau port yang ditentukan).
+### Opsi A — Menjalankan dari folder `backend/` proyek ini (disarankan, termasuk 46 fitur lengkap di UI)
 
----
-
-## 2. Cara Menyimpan Model dari Google Colab (Setelah Selesai Review Dosen)
-
-Di bagian akhir notebook Google Colab kelompok Anda (setelah proses training & cross-validation selesai):
-
-```python
-import joblib
-
-# 1. Simpan StandardScaler yang telah di-fit pada data training
-joblib.dump(scaler, 'scaler.pkl')
-
-# 2. Simpan Model SVM terbaik
-joblib.dump(svm_model, 'svm_model.pkl')
-
-# 3. Simpan Model KNN pembanding
-joblib.dump(knn_model, 'knn_model.pkl')
-
-# Download ketiga file tersebut:
-from google.colab import files
-files.download('scaler.pkl')
-files.download('svm_model.pkl')
-files.download('knn_model.pkl')
+```powershell
+cd "d:\AndroidStudioProjects\malaria-vision-supabase\backend"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-Setelah diunduh, letakkan ketiga file tersebut ke dalam folder:
-`backend/models/`
-- `backend/models/scaler.pkl`
-- `backend/models/svm_model.pkl`
-- `backend/models/knn_model.pkl`
+Atau menggunakan `.venv` yang sudah terpasang di `D:\Tugas kuliah\malaria-api`:
 
-Backend akan **otomatis mendeteksi dan menggunakan model asli Colab Anda**. Jika file tersebut belum diletakkan, backend tetap berjalan normal menggunakan mode *heuristic standby* sehingga aplikasi mobile tetap bisa diuji coba secara fungsional.
+```powershell
+cd "d:\AndroidStudioProjects\malaria-vision-supabase\backend"
+& "D:\Tugas kuliah\malaria-api\.venv\Scripts\uvicorn.exe" app:app --host 0.0.0.0 --port 8000
+```
+
+### Opsi B — Menjalankan langsung dari `D:\Tugas kuliah\malaria-api`
+
+Aplikasi Flutter ini juga **langsung kompatibel** dengan `D:\Tugas kuliah\malaria-api\app.py` tanpa perlu mengubah kode di sana:
+
+```powershell
+cd "D:\Tugas kuliah\malaria-api"
+.\.venv\Scripts\uvicorn.exe app:app --host 0.0.0.0 --port 8000
+```
+
+*(Gunakan `--host 0.0.0.0` agar server dapat diakses dari emulator Android maupun HP fisik dalam satu jaringan WiFi.)*
 
 ---
 
-## 3. Menghubungkan Flutter ke Backend
+## 2. Endpoint Aktif
 
-1. **Android Emulator**: Gunakan `http://10.0.2.2:5000` (sudah diset sebagai default).
-2. **Windows Desktop / Chrome Web**: Gunakan `http://localhost:5000`.
-3. **HP Android Fisik (WiFi)**:
-   - Pastikan laptop dan HP terhubung ke WiFi yang sama.
-   - Cek IP laptop via `ipconfig` (misalnya `192.168.1.15`).
-   - Buka ikon **Pengaturan (Gear)** di pojok kanan atas aplikasi Flutter, lalu masukkan `http://192.168.1.15:5000`.
+| Method & Path | Fungsi |
+|---|---|
+| `GET /` | Informasi singkat layanan & URL Swagger `/docs` |
+| `GET /health` | Cek status model (`P1 + SVM`, `n_features: 46`, `best_params`) |
+| `POST /predict?include_visual=true` | Upload `multipart/form-data` field `file` (PNG/JPG) untuk klasifikasi + visual base64 |
 
+Dokumentasi interaktif tersedia di: `http://127.0.0.1:8000/docs`
+
+---
+
+## 3. Alamat Server di Aplikasi Flutter
+
+- **Android Emulator**: `http://10.0.2.2:8000` (default otomatis di Android)
+- **Chrome Web / Windows Desktop**: `http://localhost:8000` (default otomatis di Web/Desktop)
+- **HP Android Fisik (satu WiFi)**:
+  1. Cek IPv4 laptop lewat `ipconfig` (misalnya `192.168.1.15`).
+  2. Buka ikon server di halaman **Deteksi** atau **Akun -> Server API Malaria (P1 + SVM)**.
+  3. Isi `http://192.168.1.15:8000`, ketuk **Tes Koneksi**, lalu **Simpan**.
+- **Override saat build/run**:
+  ```bash
+  flutter run --dart-define=API_BASE_URL=http://192.168.1.15:8000
+  ```

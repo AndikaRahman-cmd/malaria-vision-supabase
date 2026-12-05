@@ -1,74 +1,75 @@
-# Kontrak API Backend — untuk temanmu yang membuat backend
+# Kontrak API Backend — Malaria `P1 + SVM` (FastAPI)
 
-Aplikasi mobile sudah siap memanggil API dengan format di bawah. Kalau backend mengikuti format ini,
-**aplikasi tidak perlu diubah sama sekali**. Cukup isi URL server di aplikasi
-(ikon server di halaman Scan, atau **Profil → URL server backend**).
+Aplikasi Flutter (`lib/services/api_service.dart`) terhubung ke API FastAPI pada port **8000** menggunakan model terbaik tunggal **P1 (K-Means CIE L\*a\*b\* + Morfologi) + SVM Linear (`C=10`)** dari `malaria_p1_svm.joblib`.
 
-Contoh referensi yang sudah jalan: `backend/app.py` (Flask).
+Aplikasi kompatibel langsung dengan:
+- `backend/app.py` di proyek ini (mengembalikan prediksi, visual base64, plus 46 fitur & rincian timing), maupun
+- `D:\Tugas kuliah\malaria-api\app.py` asli (mengembalikan prediksi, `decision_score`, `confidence_level`, `mask_qc`, `inference_ms`, dan `visuals`).
 
-## 1. Cek koneksi
+## 1. Cek Koneksi
 
-`GET /api/health` → status HTTP **200** bila server hidup (isi JSON bebas).
-
-## 2. Analisis citra
-
-`POST /api/analyze` — `multipart/form-data`
-
-| Field | Tipe | Nilai |
-|---|---|---|
-| `file` | file | citra sel (PNG/JPG) |
-| `method` | teks | `b0` \| `b1` \| `b2` \| `p1` |
-| `classifier` | teks | `svm` \| `knn` |
-
-### Respons sukses (HTTP 200)
+`GET /health` -> HTTP **200**
 
 ```json
 {
-  "status": "success",
-  "prediction": "Parasitized",
-  "confidence": 96.4,
-  "mask_status": "Optimal / Stabil",
-  "mask_base64": "iVBORw0KGgo...",
-  "is_production_model": true,
-  "features": {
-    "shape":   { "area": 5120.0, "perimeter": 281.3, "circularity": 0.81, "area_ratio": 0.42 },
-    "color":   { "mean_l": 61.2, "std_l": 14.8, "mean_a": 18.5, "mean_b_ch": -6.1 },
-    "texture": { "glcm_contrast": 4.2, "glcm_homogeneity": 0.71, "glcm_energy": 0.09, "lbp_energy": 0.13 }
-  },
-  "timing": { "preprocessing_ms": 41, "inference_ms": 3, "total_ms": 44 }
+  "status": "ok",
+  "pipeline": "P1 (K-Means CIE Lab + Morfologi) + SVM",
+  "n_features": 46,
+  "classes": ["Uninfected", "Parasitized"],
+  "best_params": { "clf__C": 10, "clf__kernel": "linear" }
 }
 ```
 
-Aturan yang dipakai aplikasi:
+## 2. Prediksi Citra Sel Malaria
 
-- `prediction` harus persis **`"Parasitized"`** atau **`"Uninfected"`**.
-- `confidence` berupa angka **0–100** (persen), bukan 0–1.
-- `mask_base64` = gambar mask **PNG** dalam base64, **tanpa** awalan `data:image/png;base64,`. Boleh `null`.
-- `is_production_model`: `true` bila memakai model terlatih (`.pkl`), `false` bila heuristik.
-- `features` dikelompokkan menjadi `shape`, `color`, `texture`. Karena riset memakai **46 fitur**, kunci di dalamnya
-  boleh berbeda/lebih banyak: halaman detail akan menampilkan **semua kunci apa adanya**.
-  Kunci yang dipakai khusus (ringkasan & tabel perbandingan): `shape.area`, `shape.circularity`,
-  `shape.area_ratio`, `color.mean_l`, `color.std_l`, `texture.glcm_contrast`. Kalau tidak ada, tampil 0 atau “-”.
-- `timing.total_ms` dipakai di tabel perbandingan.
+`POST /predict?include_visual=true` — `multipart/form-data`
 
-### Respons gagal
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `file` | file | Citra sel darah mikroskopis (PNG/JPG) |
 
-HTTP 400/500 dengan `{"error": "pesan yang bisa dibaca manusia"}`. Pesan itu ditampilkan ke pengguna.
+### Respons Sukses (HTTP 200)
 
-## 3. Hal praktis
+```json
+{
+  "filename": "sample.png",
+  "pipeline": "P1 + SVM",
+  "prediction": "Parasitized",
+  "label_id": 1,
+  "status_id": "TERINFEKSI",
+  "decision_score": 2.418,
+  "confidence_level": "Tinggi",
+  "confidence": 91.82,
+  "is_production_model": true,
+  "mask_status": "Optimal / Stabil (K-Means P1)",
+  "mask_qc": {
+    "seg_failed": false,
+    "shape_area_ratio": 0.4215,
+    "shape_circularity": 0.8123
+  },
+  "inference_ms": 44.2,
+  "visuals": {
+    "preprocessed_clahe_png": "data:image/png;base64,...",
+    "mask_p1_png": "data:image/png;base64,...",
+    "contour_overlay_png": "data:image/png;base64,..."
+  },
+  "features": {
+    "shape": { "area": 5120.0, "perimeter": 281.3, "circularity": 0.8123, "area_ratio": 0.4215 },
+    "color": { "mean_l": 61.2, "std_l": 14.8, "mean_a": 18.5, "mean_b_ch": -6.1 },
+    "texture": { "glcm_contrast": 4.2, "glcm_homogeneity": 0.71, "glcm_energy": 0.09, "lbp_energy": 0.13 }
+  },
+  "timing": {
+    "preprocessing_ms": 28.4,
+    "feature_extraction_ms": 13.8,
+    "inference_ms": 2.0,
+    "total_ms": 44.2
+  }
+}
+```
 
-- Server harus bisa diakses dari HP: jalankan dengan `host='0.0.0.0'`, laptop & HP satu WiFi.
-- Android emulator: `http://10.0.2.2:5000`. HP fisik: `http://IP-laptop:5000`.
-- Aplikasi mengirim gambar sudah diperkecil (maks 800 px), satu sel per gambar.
-- Batas waktu aplikasi 30 detik per permintaan (Bandingkan memanggil 4 metode paralel).
+### Catatan Normalisasi di Flutter (`ApiService`)
 
-## 4. Login & riwayat (bagian ini dipegang siapa?)
-
-Saat ini aplikasi memakai **mode dummy** (akun & riwayat di memori HP). Untuk versi nyata ada dua pilihan:
-
-1. **Supabase** (sudah disiapkan: `supabase/schema.sql`, panduan `SETUP_SUPABASE.md`). Backend temanmu cukup
-   mengurus `/api/analyze`. Paling cepat.
-2. **Backend sendiri** untuk login & riwayat. Perlu endpoint tambahan (register, login, daftar scan, simpan scan,
-   hapus scan) dan lapisan `lib/services/*` di aplikasi diganti agar memanggil endpoint itu.
-
-Putuskan bersama, lalu kabari supaya aplikasi disesuaikan.
+- Jika `confidence` belum dikirim server (seperti di `malaria-api` asli), Flutter menghitungnya dari `decision_score` menggunakan sigmoid `1 / (1 + exp(-|score|)) * 100` (skala 50.0–99.9%) dan tetap menampilkan `decision_score` serta `confidence_level` asli.
+- Prefix `data:image/png;base64,` pada `visuals.mask_p1_png` dan `visuals.contour_overlay_png` otomatis dibersihkan sebelum `base64Decode`.
+- Jika `features` tidak dikirim server, halaman Peneliti hanya menampilkan metrik nyata dari `mask_qc` dan `decision_score` tanpa angka nol palsu.
+- Respons error HTTP 400/500 dengan `{"detail": "..."}` ditampilkan langsung ke pengguna.

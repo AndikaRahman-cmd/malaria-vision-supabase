@@ -632,7 +632,7 @@ void showAppSnackBar(
     );
 }
 
-/// Dialog pengaturan URL server backend Flask (API_CONTRACT.md).
+/// Dialog pengaturan URL server FastAPI Malaria (`P1 + SVM`).
 Future<void> showServerUrlDialog(
   BuildContext context, {
   VoidCallback? onSaved,
@@ -641,51 +641,134 @@ Future<void> showServerUrlDialog(
   if (!context.mounted) return;
   final ctrl = TextEditingController(text: current);
 
+  String? probeMessage;
+  bool? probeOk;
+  bool probing = false;
+
   final saved = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('URL Server Backend AI', style: AppTextStyles.h4),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Masukkan alamat server Flask (/api/analyze). Contoh emulator Android: http://10.0.2.2:5000',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
-            ),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('URL Server API P1 + SVM', style: AppTextStyles.h4),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Masukkan alamat server FastAPI malaria-api (port 8000). '
+                'Emulator Android: http://10.0.2.2:8000, Web/Desktop: http://localhost:8000, '
+                'HP fisik satu WiFi: http://IP-Laptop:8000',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  hintText: ApiService.defaultBaseUrl,
+                  labelText: 'Base URL Server',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: probing
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              probing = true;
+                              probeMessage = 'Menguji koneksi ke /health...';
+                              probeOk = null;
+                            });
+                            final info = await ApiService.fetchHealth(
+                              overrideBaseUrl: ctrl.text,
+                            );
+                            if (!ctx.mounted) return;
+                            setDialogState(() {
+                              probing = false;
+                              probeOk = info.online;
+                              probeMessage = info.online
+                                  ? 'Terhubung: ${info.pipeline} (${info.nFeatures} fitur)'
+                                  : 'Gagal terhubung ke ${info.baseUrl}/health. Pastikan uvicorn berjalan dengan --host 0.0.0.0.';
+                            });
+                          },
+                    icon: probing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.wifi_tethering_rounded, size: 16),
+                    label: const Text('Tes Koneksi'),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  TextButton(
+                    onPressed: () {
+                      ctrl.text = ApiService.defaultBaseUrl;
+                      setDialogState(() {
+                        probeMessage = null;
+                        probeOk = null;
+                      });
+                    },
+                    child: const Text('Default'),
+                  ),
+                ],
+              ),
+              if (probeMessage != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                  decoration: BoxDecoration(
+                    color: probeOk == true
+                        ? AppColors.successTint
+                        : (probeOk == false
+                              ? AppColors.dangerTint
+                              : AppColors.blueTint),
+                    borderRadius: AppRadius.inputRadius,
+                  ),
+                  child: Text(
+                    probeMessage!,
+                    style: AppTextStyles.small.copyWith(
+                      color: probeOk == true
+                          ? AppColors.success
+                          : (probeOk == false
+                                ? AppColors.danger
+                                : AppColors.deepNavy),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            controller: ctrl,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              hintText: 'http://10.0.2.2:5000',
-            ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              await ApiService.setBaseUrl(ctrl.text);
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            style: ElevatedButton.styleFrom(minimumSize: const Size(0, 42)),
+            child: const Text('Simpan'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Batal'),
-        ),
-        ElevatedButton(
-          onPressed: () async {
-            await ApiService.setBaseUrl(ctrl.text);
-            if (ctx.mounted) Navigator.pop(ctx, true);
-          },
-          style: ElevatedButton.styleFrom(minimumSize: const Size(0, 42)),
-          child: const Text('Simpan'),
-        ),
-      ],
     ),
   );
 
   if (saved == true && context.mounted) {
     showAppSnackBar(
       context,
-      'URL server backend berhasil disimpan.',
+      'URL server API berhasil disimpan.',
       isSuccess: true,
     );
     onSaved?.call();

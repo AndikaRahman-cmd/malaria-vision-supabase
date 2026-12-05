@@ -10,7 +10,6 @@ import '../../services/scan_service.dart';
 import '../../shared/components/app_components.dart';
 import '../../shared/widgets/app_icons.dart';
 import '../article_detail_screen.dart';
-import '../compare_screen.dart';
 import '../research_notes_screen.dart';
 import '../scan_detail_screen.dart';
 
@@ -416,14 +415,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           _QuickActionTile(
-                            title: 'Bandingkan Model',
-                            subtitle: 'B0, B1, B2 vs P1',
-                            glyph: LucideGlyph.layers,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const CompareScreen(),
-                              ),
-                            ),
+                            title: 'Edukasi Malaria',
+                            subtitle: 'Gejala & pencegahan',
+                            glyph: LucideGlyph.newspaper,
+                            onTap: () => widget.onSwitchTab(1),
                           ),
                           _QuickActionTile(
                             title: 'Riwayat Analisis',

@@ -1,92 +1,298 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
-import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Klien REST untuk backend Flask (pipeline PCD + klasifikasi).
+/// Exception untuk error HTTP yang dikirim langsung oleh server API (4xx/5xx).
+class ApiServerException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const ApiServerException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
+/// Informasi status kesehatan server FastAPI (`GET /health`).
+class ApiHealthInfo {
+  final bool online;
+  final String baseUrl;
+  final String pipeline;
+  final int nFeatures;
+  final Map<String, dynamic> bestParams;
+
+  const ApiHealthInfo({
+    required this.online,
+    required this.baseUrl,
+    this.pipeline = 'P1 + SVM',
+    this.nFeatures = 46,
+    this.bestParams = const {},
+  });
+
+  String get summaryLabel =>
+      online ? 'Online ($pipeline, $nFeatures fitur)' : 'Offline (Mode Simulasi)';
+}
+
+/// Klien REST untuk backend FastAPI Malaria (`P1 + SVM`, port 8000).
+///
+/// Mendukung langsung API dari folder `malaria-api` maupun `backend/` proyek ini:
+/// - `GET /health`
+/// - `POST /predict?include_visual=true`
 class ApiService {
   ApiService._();
 
-  static const String _prefKey = 'backend_base_url';
+  static const String _prefKey = 'malaria_api_base_url';
+
+  /// Opsional override via `--dart-define=API_BASE_URL=http://192.168.x.x:8000`.
+  static const String _envBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: '',
+  );
 
   static String get defaultBaseUrl {
-    if (kIsWeb) return 'http://localhost:5000';
-    if (Platform.isAndroid) return 'http://10.0.2.2:5000'; // emulator Android
-    return 'http://localhost:5000';
+    if (_envBaseUrl.trim().isNotEmpty) {
+      return _normalizeUrl(_envBaseUrl);
+    }
+    if (kIsWeb) return 'http://localhost:8000';
+    if (Platform.isAndroid) return 'http://10.0.2.2:8000';
+    return 'http://localhost:8000';
   }
 
-  static Future<String> getBaseUrl() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefKey) ?? defaultBaseUrl;
-  }
-
-  static Future<void> setBaseUrl(String url) async {
-    final prefs = await SharedPreferences.getInstance();
+  static String _normalizeUrl(String url) {
     var clean = url.trim();
     while (clean.endsWith('/')) {
       clean = clean.substring(0, clean.length - 1);
     }
-    await prefs.setString(_prefKey, clean);
+    return clean;
   }
 
-  static Future<bool> isOnline() async {
-    try {
-      final base = await getBaseUrl();
-      final res = await http
-          .get(Uri.parse('$base/api/health'))
-          .timeout(const Duration(seconds: 4));
-      return res.statusCode == 200;
-    } catch (_) {
-      return false;
+  static Future<String> getBaseUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_prefKey);
+    if (saved == null || saved.trim().isEmpty) {
+      return defaultBaseUrl;
+    }
+    return _normalizeUrl(saved);
+  }
+
+  static Future<void> setBaseUrl(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final clean = _normalizeUrl(url);
+    if (clean.isEmpty) {
+      await prefs.remove(_prefKey);
+    } else {
+      await prefs.setString(_prefKey, clean);
     }
   }
 
-  /// Kirim citra ke backend. Melempar Exception bila gagal.
-  static Future<Map<String, dynamic>> analyze({
+  static Future<void> resetBaseUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefKey);
+  }
+
+  /// Cek status server dan ambil metadata model dari `GET /health`.
+  static Future<ApiHealthInfo> fetchHealth({String? overrideBaseUrl}) async {
+    final base = overrideBaseUrl != null && overrideBaseUrl.trim().isNotEmpty
+        ? _normalizeUrl(overrideBaseUrl)
+        : await getBaseUrl();
+    try {
+      final res = await http
+          .get(Uri.parse('$base/health'))
+          .timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map) {
+          final map = Map<String, dynamic>.from(decoded);
+          return ApiHealthInfo(
+            online: true,
+            baseUrl: base,
+            pipeline: (map['pipeline'] ?? 'P1 + SVM').toString(),
+            nFeatures: (map['n_features'] as num?)?.toInt() ?? 46,
+            bestParams: Map<String, dynamic>.from(
+              (map['best_params'] as Map?) ?? const {},
+            ),
+          );
+        }
+        return ApiHealthInfo(online: true, baseUrl: base);
+      }
+      return ApiHealthInfo(online: false, baseUrl: base);
+    } catch (_) {
+      return ApiHealthInfo(online: false, baseUrl: base);
+    }
+  }
+
+  static Future<bool> isOnline() async {
+    final info = await fetchHealth();
+    return info.online;
+  }
+
+  /// Konversi jarak margin `decision_function` SVM menjadi persentase 50.0-99.9%.
+  static double confidenceFromDecisionScore(double score) {
+    final mag = score.abs().clamp(0.0, 20.0);
+    final pct = (1.0 / (1.0 + math.exp(-mag))) * 100.0;
+    return double.parse(pct.clamp(50.0, 99.9).toStringAsFixed(2));
+  }
+
+  /// Decode gambar PNG base64 baik dengan maupun tanpa awalan `data:image/png;base64,`.
+  static Uint8List? decodeBase64Image(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final cleaned = raw.contains(',') ? raw.split(',').last.trim() : raw.trim();
+      if (cleaned.isEmpty) return null;
+      return base64Decode(cleaned);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Kirim citra sel darah ke `POST /predict` (model tunggal `P1 + SVM`).
+  static Future<Map<String, dynamic>> predict({
     required Uint8List imageBytes,
-    required String method,
-    required String classifier,
+    String filename = 'sample.png',
+    bool includeVisual = true,
   }) async {
     final base = await getBaseUrl();
-    final req = http.MultipartRequest('POST', Uri.parse('$base/api/analyze'))
-      ..fields['method'] = method
-      ..fields['classifier'] = classifier
+    final uri = Uri.parse('$base/predict').replace(
+      queryParameters: {
+        'include_visual': includeVisual ? 'true' : 'false',
+      },
+    );
+
+    final req = http.MultipartRequest('POST', uri)
       ..files.add(
         http.MultipartFile.fromBytes(
           'file',
           imageBytes,
-          filename: 'sample.png',
+          filename: filename.trim().isEmpty ? 'sample.png' : filename,
         ),
       );
 
     final streamed = await req.send().timeout(const Duration(seconds: 30));
     final resp = await http.Response.fromStream(streamed);
-    final body = jsonDecode(resp.body);
-    if (resp.statusCode != 200) {
-      throw Exception(
-        body is Map && body['error'] != null
-            ? body['error'].toString()
-            : 'Server membalas status ${resp.statusCode}',
-      );
+
+    dynamic body;
+    try {
+      body = jsonDecode(resp.body);
+    } catch (_) {
+      body = null;
     }
-    return Map<String, dynamic>.from(body as Map);
+
+    if (resp.statusCode != 200) {
+      String message = 'Server membalas status ${resp.statusCode}';
+      if (body is Map) {
+        if (body['detail'] != null) {
+          message = body['detail'].toString();
+        } else if (body['error'] != null) {
+          message = body['error'].toString();
+        }
+      }
+      throw ApiServerException(message, statusCode: resp.statusCode);
+    }
+
+    if (body is! Map) {
+      throw const ApiServerException('Format respons server tidak valid.');
+    }
+    return normalizePredictResponse(Map<String, dynamic>.from(body));
   }
 
-  /// Jalankan keempat metode (B0, B1, B2, P1) untuk satu citra.
-  static Future<Map<String, Map<String, dynamic>>> analyzeAllMethods({
+  /// Alias kompatibilitas untuk pemanggilan lama; selalu menjalankan `P1 + SVM`.
+  static Future<Map<String, dynamic>> analyze({
     required Uint8List imageBytes,
-    required String classifier,
-  }) async {
-    const methods = ['b0', 'b1', 'b2', 'p1'];
-    final results = await Future.wait(
-      methods.map(
-        (m) =>
-            analyze(imageBytes: imageBytes, method: m, classifier: classifier),
-      ),
+    String method = 'p1',
+    String classifier = 'svm',
+    String filename = 'sample.png',
+    bool includeVisual = true,
+  }) {
+    return predict(
+      imageBytes: imageBytes,
+      filename: filename,
+      includeVisual: includeVisual,
     );
-    return {for (var i = 0; i < methods.length; i++) methods[i]: results[i]};
+  }
+
+  /// Menyamakan struktur respons baik dari `D:\Tugas kuliah\malaria-api` asli
+  /// maupun `backend/app.py` agar siap dipakai UI dan tabel `scans` Supabase.
+  static Map<String, dynamic> normalizePredictResponse(
+    Map<String, dynamic> raw,
+  ) {
+    final maskQc = Map<String, dynamic>.from(
+      (raw['mask_qc'] as Map?) ?? const {},
+    );
+    final visuals = Map<String, dynamic>.from(
+      (raw['visuals'] as Map?) ?? const {},
+    );
+
+    final decisionScore = (raw['decision_score'] as num?)?.toDouble();
+    final rawConfidence = (raw['confidence'] as num?)?.toDouble();
+    final confidence = rawConfidence ??
+        (decisionScore != null
+            ? confidenceFromDecisionScore(decisionScore)
+            : 50.0);
+
+    final segFailed = maskQc['seg_failed'] == true;
+    final maskStatus = (raw['mask_status']?.toString().trim().isNotEmpty == true)
+        ? raw['mask_status'].toString()
+        : (segFailed
+              ? 'Fallback Seluruh Citra (Segmentasi P1 Gagal)'
+              : 'Optimal / Stabil (K-Means P1)');
+
+    final rawFeatures = Map<String, dynamic>.from(
+      (raw['features'] as Map?) ?? const {},
+    );
+    final hasDetailedFeatures =
+        rawFeatures['color'] is Map &&
+        (rawFeatures['color'] as Map).isNotEmpty &&
+        rawFeatures['texture'] is Map &&
+        (rawFeatures['texture'] as Map).isNotEmpty;
+
+    final features = hasDetailedFeatures
+        ? rawFeatures
+        : <String, dynamic>{
+            'shape': <String, dynamic>{
+              if (maskQc['shape_area_ratio'] != null)
+                'area_ratio': maskQc['shape_area_ratio'],
+              if (maskQc['shape_circularity'] != null)
+                'circularity': maskQc['shape_circularity'],
+            },
+          };
+
+    final rawTiming = Map<String, dynamic>.from(
+      (raw['timing'] as Map?) ?? const {},
+    );
+    final inferenceMs = (raw['inference_ms'] as num?)?.toDouble() ?? 0.0;
+    final timing = rawTiming.isNotEmpty
+        ? rawTiming
+        : <String, dynamic>{
+            'preprocessing_ms': 0,
+            'feature_extraction_ms': 0,
+            'inference_ms': inferenceMs,
+            'total_ms': inferenceMs,
+          };
+
+    final maskBase64 =
+        (visuals['mask_p1_png'] as String?) ?? (raw['mask_base64'] as String?);
+
+    return <String, dynamic>{
+      ...raw,
+      'method': 'p1',
+      'classifier': 'svm',
+      'prediction': (raw['prediction'] ?? 'Uninfected').toString(),
+      'confidence': confidence,
+      'decision_score': decisionScore,
+      'confidence_level': raw['confidence_level']?.toString(),
+      'mask_status': maskStatus,
+      'mask_base64': maskBase64,
+      'visuals': visuals,
+      'mask_qc': maskQc,
+      'features': features,
+      'has_detailed_features': hasDetailedFeatures,
+      'timing': timing,
+      'is_production_model': raw['is_production_model'] ?? true,
+      'n_features': (raw['n_features'] as num?)?.toInt() ?? 46,
+    };
   }
 }

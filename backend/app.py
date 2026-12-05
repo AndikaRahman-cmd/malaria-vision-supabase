@@ -1,143 +1,224 @@
-"""
-Server REST API Flask untuk Aplikasi Deteksi Citra Malaria
-Mendukung inferensi pipeline PCD (Preprocessing, Segmentasi Otsu/Adaptive/K-Means, Ekstraksi Fitur, dan Klasifikasi)
-"""
-
+import math
 import time
-import os
-import sys
+from pathlib import Path
+from typing import Any
 
-# Tambahkan direktori root dan backend ke sys.path
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, '..'))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
-if BASE_DIR not in sys.path:
-    sys.path.insert(0, BASE_DIR)
-
-from flask import Flask, request, jsonify
+import cv2
+import joblib
+import numpy as np
+import sklearn
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 
 try:
-    from backend.pipeline import MalariaImagePipeline
-    from backend.model_manager import MalariaModelManager
+    from backend.pipeline import (
+        extract_features,
+        make_visual_overlays,
+        preprocess,
+        segment_p1,
+    )
 except ImportError:
-    from pipeline import MalariaImagePipeline
-    from model_manager import MalariaModelManager
+    from pipeline import (
+        extract_features,
+        make_visual_overlays,
+        preprocess,
+        segment_p1,
+    )
 
-app = Flask(__name__)
-pipeline = MalariaImagePipeline(target_size=(128, 128))
-model_manager = MalariaModelManager()
+MODEL_PATH = Path(__file__).parent / 'malaria_p1_svm.joblib'
+if not MODEL_PATH.exists():
+    raise RuntimeError(
+        f'File model tidak ditemukan di: {MODEL_PATH}\n'
+        'Salin file malaria_p1_svm.joblib hasil pelatihan ke folder backend/ terlebih dahulu.'
+    )
 
-# Tambahkan CORS manual sederhana agar kompatibel di semua platform
-@app.after_request
-def add_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type,Authorization'
-    response.headers['Access-Control-Allow-Methods'] = 'GET,PUT,POST,DELETE,OPTIONS'
-    return response
+BUNDLE = joblib.load(MODEL_PATH)
+MODEL = BUNDLE['model']
+FEATURE_COLS = BUNDLE['feature_cols']
+CLASSES = BUNDLE['classes']
+IMG_SIZE = BUNDLE.get('img_size', 128)
+SEED = BUNDLE.get('seed', 42)
+GLCM_LEVELS = BUNDLE.get('glcm_levels', 32)
+MIN_OBJECT_SIZE = BUNDLE.get('min_object_size', 150)
+MIN_MASK_RATIO = BUNDLE.get('min_mask_ratio', 0.05)
 
-@app.route('/', methods=['GET'])
-def index():
-    return jsonify({
-        'service': 'Malaria Cell Image Processing API',
-        'project': 'Proyek Kelompok 4 - Pengolahan Citra Digital',
-        'status': 'running',
-        'endpoints': {
-            'health': '/api/health',
-            'analyze': '/api/analyze (POST multipart/form-data)'
-        }
-    })
+DISCLAIMER = (
+    'Sistem klasifikasi citra berbantuan komputer untuk riset dan pembelajaran '
+    'pengolahan citra. Bukan alat diagnosis klinis dan tidak menggantikan tenaga medis.'
+)
 
-@app.route('/api/health', methods=['GET'])
+app = FastAPI(
+    title='API Klasifikasi Citra Sel Malaria - P1 + SVM (Kelompok 4)',
+    description=(
+        'Pipeline Pengolahan Citra Klasik: Resize 128x128 + CIE L*a*b* CLAHE -> '
+        'Segmentasi P1 (K-Means k=3 + Morfologi) -> 46 Fitur Handcrafted -> SVM.'
+    ),
+    version='1.0.0',
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=['*'],
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
+
+
+def confidence_label(score: float) -> str:
+    mag = abs(score)
+    if mag < 0.35:
+        return 'Rendah (dekat batas margin SVM)'
+    if mag < 1.5:
+        return 'Sedang'
+    return 'Tinggi'
+
+
+def confidence_percent(score: float) -> float:
+    """Konversi jarak margin decision_function SVM ke skala 50.0-99.9% (sigmoid)."""
+    mag = min(abs(score), 20.0)
+    pct = (1.0 / (1.0 + math.exp(-mag))) * 100.0
+    return round(max(50.0, min(99.9, pct)), 2)
+
+
+def build_feature_groups(feats: dict) -> dict:
+    """Kelompokkan 46 fitur handcrafted untuk konsumsi UI peneliti & riwayat."""
+    shape = {
+        'area': round(feats['shape_area'], 2),
+        'perimeter': round(feats['shape_perimeter'], 2),
+        'circularity': round(feats['shape_circularity'], 4),
+        'area_ratio': round(feats['shape_area_ratio'], 4),
+        'solidity': round(feats['shape_solidity'], 4),
+        'aspect_ratio': round(feats['shape_aspect_ratio'], 4),
+    }
+
+    # Nilai standar CIE Lab (L*: 0-100, a*/b*: -128..127) + 18 fitur mentah RGB/Lab
+    color = {
+        'mean_l': round(feats['color_L_mean'] * 100.0 / 255.0, 2),
+        'std_l': round(feats['color_L_std'] * 100.0 / 255.0, 2),
+        'mean_a': round(feats['color_a_mean'] - 128.0, 2),
+        'mean_b_ch': round(feats['color_b_mean'] - 128.0, 2),
+    }
+    for key in FEATURE_COLS:
+        if key.startswith('color_'):
+            color[key] = round(feats[key], 4)
+
+    lbp_vals = [feats[f'lbp_{i}'] for i in range(10) if f'lbp_{i}' in feats]
+    lbp_energy = sum(v * v for v in lbp_vals)
+    texture = {
+        'glcm_contrast': round(feats.get('glcm_contrast_d1', 0.0), 4),
+        'glcm_homogeneity': round(feats.get('glcm_homogeneity_d1', 0.0), 4),
+        'glcm_energy': round(feats.get('glcm_energy_d1', 0.0), 4),
+        'lbp_energy': round(lbp_energy, 4),
+    }
+    for key in FEATURE_COLS:
+        if key.startswith('glcm_') or key.startswith('lbp_'):
+            texture[key] = round(feats[key], 4)
+
+    return {
+        'shape': shape,
+        'color': color,
+        'texture': texture,
+    }
+
+
+@app.get('/')
+def root():
+    return {
+        'service': 'API Klasifikasi Citra Sel Malaria (P1 + SVM)',
+        'docs_url': '/docs',
+        'health_url': '/health',
+        'predict_endpoint': 'POST /predict',
+    }
+
+
+@app.get('/health')
 def health():
-    return jsonify({
-        'status': 'healthy',
-        'models_ready': model_manager.has_production_models,
-        'supported_methods': [
-            {'id': 'b0', 'name': 'Baseline (Seluruh Citra)'},
-            {'id': 'b1', 'name': 'Otsu Thresholding (B1)'},
-            {'id': 'b2', 'name': 'Adaptive Thresholding (B2)'},
-            {'id': 'p1', 'name': 'K-Means Color Clustering (P1 Usulan)'}
-        ],
-        'supported_classifiers': ['svm', 'knn']
-    })
+    return {
+        'status': 'ok',
+        'pipeline': 'P1 (K-Means CIE Lab + Morfologi) + SVM',
+        'n_features': len(FEATURE_COLS),
+        'classes': CLASSES,
+        'best_params': BUNDLE.get('best_params', {}),
+        'trained_versions': BUNDLE.get('versions', {}),
+        'runtime_sklearn_version': sklearn.__version__,
+    }
 
-@app.route('/api/analyze', methods=['POST'])
-def analyze():
-    start_time = time.time()
 
-    if 'file' not in request.files:
-        return jsonify({'error': 'Parameter file citra tidak ditemukan pada form-data.'}), 400
+@app.post('/predict')
+async def predict(
+    file: UploadFile = File(..., description='Citra sel malaria (PNG/JPG)'),
+    include_visual: bool = Query(
+        False,
+        description='Set true jika ingin menyertakan citra CLAHE, mask P1, dan kontur dalam format Base64 PNG.',
+    ),
+):
+    raw = await file.read()
+    bgr = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise HTTPException(status_code=400, detail='File bukan citra PNG/JPG yang valid.')
 
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({'error': 'Nama file kosong.'}), 400
+    t0 = time.perf_counter()
+    img, lab, gray = preprocess(bgr, img_size=IMG_SIZE)
+    t_prep = time.perf_counter()
 
-    # Ambil opsi metode segmentasi dan classifier dari form
-    method = request.form.get('method', 'p1').lower() # 'b0', 'b1', 'b2', 'p1'
-    classifier = request.form.get('classifier', 'svm').lower() # 'svm', 'knn'
+    mask, seg_failed = segment_p1(
+        lab,
+        gray,
+        seed=SEED,
+        min_object_size=MIN_OBJECT_SIZE,
+        min_mask_ratio=MIN_MASK_RATIO,
+    )
+    t_seg = time.perf_counter()
 
-    try:
-        img_bytes = file.read()
-        if len(img_bytes) == 0:
-            return jsonify({'error': 'File citra kosong.'}), 400
+    feats = extract_features(
+        img, lab, gray, mask, img_size=IMG_SIZE, glcm_levels=GLCM_LEVELS
+    )
+    t_feat = time.perf_counter()
 
-        # 1. Jalankan Pipeline PCD (Preprocessing, Segmentasi, Ekstraksi Fitur)
-        prep_start = time.time()
-        pcd_result = pipeline.process_full(img_bytes, method=method)
-        prep_time_ms = round((time.time() - prep_start) * 1000, 1)
+    X = np.array([[feats[c] for c in FEATURE_COLS]], dtype=np.float64)
+    pred_id = int(MODEL.predict(X)[0])
+    score = float(MODEL.decision_function(X)[0])
+    t_infer = time.perf_counter()
 
-        # 2. Jalankan Inferensi Classifier
-        infer_start = time.time()
-        prediction_result = model_manager.predict(
-            feature_vector=pcd_result['features']['vector'],
-            features_dict=pcd_result['features'],
-            classifier_type=classifier
-        )
-        infer_time_ms = round((time.time() - infer_start) * 1000, 1)
-        total_time_ms = round((time.time() - start_time) * 1000, 1)
+    prep_ms = round((t_prep - t0) * 1000.0, 2)
+    seg_ms = round((t_seg - t_prep) * 1000.0, 2)
+    feat_ms = round((t_feat - t_seg) * 1000.0, 2)
+    clf_ms = round((t_infer - t_feat) * 1000.0, 2)
+    total_ms = round((t_infer - t0) * 1000.0, 2)
 
-        # 3. Bentuk Respons JSON lengkap
-        method_names = {
-            'b0': 'Baseline (Seluruh Citra)',
-            'b1': 'Otsu Thresholding (B1)',
-            'b2': 'Adaptive Thresholding (B2)',
-            'p1': 'K-Means Clustering (P1 Usulan)'
-        }
+    mask_status = (
+        'Fallback Seluruh Citra (Segmentasi P1 Gagal)'
+        if seg_failed
+        else 'Optimal / Stabil (K-Means P1)'
+    )
 
-        response_data = {
-            'status': 'success',
-            'method_id': method,
-            'method_name': method_names.get(method, method.upper()),
-            'classifier': prediction_result['model_name'],
-            'prediction': prediction_result['prediction'],
-            'confidence': prediction_result['confidence'],
-            'mask_status': pcd_result['mask_status'],
-            'mask_base64': pcd_result['mask_base64'],
-            'features': {
-                'shape': pcd_result['features']['shape'],
-                'color': pcd_result['features']['color'],
-                'texture': pcd_result['features']['texture'],
-            },
-            'timing': {
-                'preprocessing_ms': prep_time_ms,
-                'inference_ms': infer_time_ms,
-                'total_ms': total_time_ms
-            },
-            'is_production_model': prediction_result['is_production_model'],
-            'notes': 'Hasil klasifikasi untuk komputasi & riset (Bukan alat diagnosis klinis resmi).'
-        }
-
-        return jsonify(response_data), 200
-
-    except Exception as e:
-        return jsonify({
-            'status': 'error',
-            'error': str(e)
-        }), 500
-
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    print(f"Server Flask berjalan di http://0.0.0.0:{port}")
-    app.run(host='0.0.0.0', port=port, debug=False)
-
+    response: dict[str, Any] = {
+        'filename': file.filename,
+        'pipeline': 'P1 + SVM',
+        'prediction': CLASSES[pred_id],
+        'label_id': pred_id,
+        'status_id': 'TERINFEKSI' if pred_id == 1 else 'SEHAT',
+        'decision_score': round(score, 4),
+        'confidence_level': confidence_label(score),
+        'confidence': confidence_percent(score),
+        'is_production_model': True,
+        'mask_status': mask_status,
+        'n_features': len(FEATURE_COLS),
+        'mask_qc': {
+            'seg_failed': bool(seg_failed),
+            'shape_area_ratio': round(feats['shape_area_ratio'], 4),
+            'shape_circularity': round(feats['shape_circularity'], 4),
+        },
+        'features': build_feature_groups(feats),
+        'timing': {
+            'preprocessing_ms': round(prep_ms + seg_ms, 2),
+            'feature_extraction_ms': feat_ms,
+            'inference_ms': clf_ms,
+            'total_ms': total_ms,
+        },
+        'inference_ms': total_ms,
+        'disclaimer': DISCLAIMER,
+    }
+    if include_visual:
+        response['visuals'] = make_visual_overlays(img, mask)
+    return response

@@ -45,7 +45,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       badge: 'Alur Terverifikasi',
       title: 'Unggah, Periksa Kualitas, lalu Konfirmasi',
       description:
-          'Ambil gambar melalui kamera atau galeri, tinjau pratinjau serta kualitas citra, lalu jalankan analisis AI hanya setelah Anda mengonfirmasinya.',
+          'Upload berkas citra mikroskopis (PNG/JPG), tinjau pratinjau serta kualitas citra, lalu jalankan analisis AI hanya setelah Anda mengonfirmasinya.',
     ),
     _OnboardingSlide(
       art: ClinicalArtType.medicalShield,

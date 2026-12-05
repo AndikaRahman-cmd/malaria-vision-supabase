@@ -7,25 +7,28 @@ import '../models/segmentation_result.dart';
 
 enum InspectorViewMode {
   original('Citra Asli'),
-  splitSlider('Split AI'),
-  binaryMask('Masker AI');
+  splitSlider('Split P1'),
+  binaryMask('Masker P1'),
+  contourOverlay('Kontur P1');
 
   final String label;
   const InspectorViewMode(this.label);
 }
 
-/// Viewport pembanding Citra Asli vs Visualisasi Mask AI (DESIGN.md 14).
+/// Viewport pembanding Citra Asli vs Visualisasi Mask & Kontur P1 (DESIGN.md 14).
 /// Tidak memodifikasi citra asli tanpa label yang jelas.
 class MaskSplitInspector extends StatefulWidget {
   final SegmentationAnalysisResult analysis;
   final Uint8List? customImageBytes;
   final Uint8List? backendMaskBytes;
+  final Uint8List? contourOverlayBytes;
 
   const MaskSplitInspector({
     super.key,
     required this.analysis,
     this.customImageBytes,
     this.backendMaskBytes,
+    this.contourOverlayBytes,
   });
 
   @override
@@ -39,6 +42,20 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
   bool get _hasMask =>
       widget.backendMaskBytes != null || widget.customImageBytes == null;
 
+  bool get _hasContour => widget.contourOverlayBytes != null;
+
+  List<InspectorViewMode> get _availableModes {
+    final modes = <InspectorViewMode>[InspectorViewMode.original];
+    if (_hasMask) {
+      modes.add(InspectorViewMode.splitSlider);
+      modes.add(InspectorViewMode.binaryMask);
+    }
+    if (_hasContour) {
+      modes.add(InspectorViewMode.contourOverlay);
+    }
+    return modes;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -47,11 +64,21 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
         : InspectorViewMode.original;
   }
 
+  String _leftChipLabel() {
+    switch (_viewMode) {
+      case InspectorViewMode.binaryMask:
+        return 'Visualisasi Mask P1';
+      case InspectorViewMode.contourOverlay:
+        return 'Overlay Kontur P1 (CLAHE)';
+      case InspectorViewMode.original:
+      case InspectorViewMode.splitSlider:
+        return 'Citra Asli';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final availableModes = _hasMask
-        ? InspectorViewMode.values
-        : const [InspectorViewMode.original];
+    final availableModes = _availableModes;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -129,16 +156,10 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _chipLabel(
-                          _viewMode == InspectorViewMode.binaryMask
-                              ? 'Visualisasi Mask AI (${widget.analysis.method.code.toUpperCase()})'
-                              : 'Citra Asli',
-                        ),
+                        _chipLabel(_leftChipLabel()),
                         if (_viewMode == InspectorViewMode.splitSlider &&
                             _hasMask)
-                          _chipLabel(
-                            'Mask AI (${widget.analysis.method.code.toUpperCase()})',
-                          ),
+                          _chipLabel('Mask AI (P1)'),
                       ],
                     ),
                   ),
@@ -155,13 +176,16 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
               return Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(
-                    right: mode == availableModes.last ? 0 : AppSpacing.sm,
+                    right: mode == availableModes.last ? 0 : AppSpacing.xs + 2,
                   ),
                   child: InkWell(
                     onTap: () => setState(() => _viewMode = mode),
                     borderRadius: AppRadius.inputRadius,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 9,
+                        horizontal: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: selected
                             ? AppColors.primaryBlue
@@ -171,7 +195,9 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
                       alignment: Alignment.center,
                       child: Text(
                         mode.label,
-                        style: AppTextStyles.caption.copyWith(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.small.copyWith(
                           color: selected
                               ? AppColors.surface
                               : AppColors.primaryBlue,
@@ -191,6 +217,10 @@ class _MaskSplitInspectorState extends State<MaskSplitInspector> {
 
   Widget _buildViewport(BoxConstraints constraints) {
     if (widget.customImageBytes != null) {
+      if (_viewMode == InspectorViewMode.contourOverlay &&
+          widget.contourOverlayBytes != null) {
+        return Image.memory(widget.contourOverlayBytes!, fit: BoxFit.contain);
+      }
       if (_viewMode == InspectorViewMode.original ||
           widget.backendMaskBytes == null) {
         return Image.memory(widget.customImageBytes!, fit: BoxFit.contain);
@@ -312,13 +342,6 @@ class _SimulatedCellPainter extends CustomPainter {
         Rect.fromLTWH(0, 0, size.width, size.height),
         Paint()..color = const Color(0xFF0D1B2A),
       );
-      if (method == SegmentationMethod.b0) {
-        canvas.drawRect(
-          Rect.fromCenter(center: Offset(cx, cy), width: 130, height: 112),
-          Paint()..color = AppColors.surface.withValues(alpha: 0.9),
-        );
-        return;
-      }
       canvas.drawCircle(
         Offset(cx, cy),
         58,
@@ -333,18 +356,13 @@ class _SimulatedCellPainter extends CustomPainter {
         canvas.drawCircle(
           Offset(rx, ry),
           11,
-          Paint()
-            ..color = method == SegmentationMethod.p1
-                ? AppColors.softBlue
-                : AppColors.surface,
+          Paint()..color = AppColors.softBlue,
         );
-        if (method == SegmentationMethod.p1) {
-          canvas.drawCircle(
-            Offset(rx + 8, ry - 5),
-            4.5,
-            Paint()..color = AppColors.danger,
-          );
-        }
+        canvas.drawCircle(
+          Offset(rx + 8, ry - 5),
+          4.5,
+          Paint()..color = AppColors.danger,
+        );
       }
     }
 

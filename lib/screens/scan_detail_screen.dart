@@ -311,7 +311,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                     _KeyValueRow(
                       label: 'Status Model',
                       value: _r.isProductionModel
-                          ? 'Model Produksi (.pkl)'
+                          ? 'Model Produksi (P1 + SVM)'
                           : 'Simulasi / Heuristik',
                     ),
                     if (_r.notes != null && _r.notes!.isNotEmpty) ...[

@@ -9,7 +9,6 @@ import '../services/auth_service.dart';
 import '../services/research_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
-import 'compare_screen.dart';
 import 'research_notes_screen.dart';
 
 /// Halaman Profil / Akun bergaya modern clinical (referensi CareSync + DESIGN.md 9.10).
@@ -28,8 +27,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _uninfectedScans = 0;
   double _avgConfidence = 0;
   int _researchCount = 0;
-  bool _serverOnline = false;
+  ApiHealthInfo? _healthInfo;
   bool _loading = true;
+
+  bool get _serverOnline => _healthInfo?.online ?? false;
 
   @override
   void initState() {
@@ -54,7 +55,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         AuthService.fetchProfile(),
         ScanService.fetchStatsRows(),
         ResearchService.fetchAll(),
-        ApiService.isOnline(),
+        ApiService.fetchHealth(),
       ]);
       if (!mounted) return;
       final rows = results[1] as List<Map<String, dynamic>>;
@@ -73,7 +74,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _uninfectedScans = rows.length - inf;
         _avgConfidence = rows.isEmpty ? 0 : confSum / rows.length;
         _researchCount = (results[2] as List).length;
-        _serverOnline = results[3] as bool;
+        _healthInfo = results[3] as ApiHealthInfo;
         _loading = false;
       });
     } catch (_) {
@@ -489,30 +490,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                               ),
                             ),
-                            const Divider(height: 1, color: AppColors.border),
-                            _AccountMenuRow(
-                              icon: Icons.layers_outlined,
-                              title: 'Bandingkan Metode Segmentasi',
-                              subtitle: 'Evaluasi B0, B1, B2 vs P1 K-Means',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const CompareScreen(),
-                                ),
-                              ),
-                            ),
-                            const Divider(height: 1, color: AppColors.border),
-                            _AccountMenuRow(
-                              icon: Icons.dns_outlined,
-                              title: 'Server Backend AI',
-                              subtitle: _serverOnline
-                                  ? 'Terhubung (Online)'
-                                  : 'Tidak terhubung (Mode Simulasi)',
-                              onTap: () => showServerUrlDialog(
-                                context,
-                                onSaved: _load,
-                              ),
-                            ),
                           ],
+                          const Divider(height: 1, color: AppColors.border),
+                          _AccountMenuRow(
+                            icon: Icons.dns_outlined,
+                            title: 'Server API Malaria (P1 + SVM)',
+                            subtitle: _serverOnline
+                                ? 'Terhubung (${_healthInfo?.nFeatures ?? 46} fitur) • ${_healthInfo?.baseUrl ?? ''}'
+                                : 'Tidak terhubung (${_healthInfo?.baseUrl ?? ApiService.defaultBaseUrl})',
+                            onTap: () => showServerUrlDialog(
+                              context,
+                              onSaved: _load,
+                            ),
+                          ),
                           if (AppConfig.useDummyData) ...[
                             const Divider(height: 1, color: AppColors.border),
                             _AccountMenuRow(

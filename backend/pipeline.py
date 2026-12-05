@@ -1,291 +1,144 @@
-"""
-Pipeline Pengolahan Citra Digital (PCD) untuk Klasifikasi Sel Darah Malaria
-Berdasarkan Dokumen Ketentuan Proyek Kelompok 4
-"""
+import base64
+from typing import Any, cast
 
 import cv2
 import numpy as np
-import base64
-from io import BytesIO
-from PIL import Image
+from scipy import ndimage as ndi
+from scipy.stats import skew
 from skimage.feature import graycomatrix, graycoprops, local_binary_pattern
-from skimage import morphology
 
-class MalariaImagePipeline:
-    def __init__(self, target_size=(128, 128)):
-        self.target_size = target_size
+GLCM_PROPS = ['contrast', 'dissimilarity', 'homogeneity', 'energy', 'correlation', 'ASM']
+GLCM_DIST = [1, 2]
+GLCM_ANGLES = [0, np.pi / 4, np.pi / 2, 3 * np.pi / 4]
 
-    def preprocess(self, img_bgr):
-        """
-        Tahap 3 Preprocessing:
-        - Resize seragam
-        - Normalisasi dan konversi ruang warna (CIE Lab, Grayscale)
-        - Perbaikan kontras terbatas (CLAHE)
-        """
-        # 1. Resize seragam
-        resized = cv2.resize(img_bgr, self.target_size, interpolation=cv2.INTER_AREA)
 
-        # 2. Konversi ruang warna
-        gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
-        lab = cv2.cvtColor(resized, cv2.COLOR_BGR2LAB)
-        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+def preprocess(bgr: np.ndarray, img_size: int = 128):
+    """Resize seragam 128x128 + CIE L*a*b* + CLAHE khusus pada kanal L*."""
+    img = cv2.resize(bgr, (img_size, img_size), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    L, a, b = cv2.split(lab)
+    L = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(L)
+    lab = cv2.merge([L, a, b])
+    img = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return img, lab, gray
 
-        # 3. CLAHE pada kanal L (Contrast-Limited Adaptive Histogram Equalization)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        lab_planes = list(cv2.split(lab))
-        lab_planes[0] = clahe.apply(lab_planes[0])
-        enhanced_lab = cv2.merge(lab_planes)
-        enhanced_bgr = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
 
-        return {
-            'original_bgr': resized,
-            'rgb': rgb,
-            'gray': gray,
-            'lab': enhanced_lab,
-            'enhanced_bgr': enhanced_bgr
-        }
+def morph_clean(mask: np.ndarray, min_object_size: int = 150) -> np.ndarray:
+    """Opening (elips 3x3) -> Closing (elips 5x5) -> Fill Holes -> Largest CC."""
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    m = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k3)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k5)
+    m = np.asarray(ndi.binary_fill_holes(m > 0), dtype=np.uint8) * 255
+    n, lbl, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n <= 1:
+        return np.zeros_like(m)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    if areas.max() < min_object_size:
+        return np.zeros_like(m)
+    return (lbl == 1 + np.argmax(areas)).astype(np.uint8) * 255
 
-    def segment(self, preprocessed_data, method='p1'):
-        """
-        Tahap 4 Segmentasi dan Morfologi:
-        - B0 Baseline: resize dan ekstraksi fitur dari seluruh citra (tanpa segmentasi khusus)
-        - B1: Otsu thresholding dan morfologi
-        - B2: Adaptive thresholding dan morfologi
-        - P1 Usulan: K-means segmentation, pemilihan cluster sel, dan morfologi
-        """
-        method = method.lower()
-        gray = preprocessed_data['gray']
-        lab = preprocessed_data['lab']
-        h, w = gray.shape
 
-        if method == 'b0':
-            # B0: Seluruh citra sebagai mask
-            mask = np.ones((h, w), dtype=np.uint8) * 255
-            mask_status = "Stabil (Baseline Seluruh Citra)"
+def segment_p1(
+    lab: np.ndarray,
+    gray: np.ndarray,
+    seed: int = 42,
+    min_object_size: int = 150,
+    min_mask_ratio: float = 0.05,
+):
+    """Metode usulan P1: K-Means (k=3) pada CIE L*a*b* + pembersihan morfologi."""
+    full = np.full(gray.shape, 255, np.uint8)
+    Z = lab.reshape(-1, 3).astype(np.float32)
+    cv2.setRNGSeed(seed)
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0)
+    _, lbl, centers = cv2.kmeans(
+        Z, 3, cast(Any, None), crit, 3, cv2.KMEANS_PP_CENTERS
+    )
+    bg = int(np.argmin(centers[:, 0]))
+    m = (lbl.reshape(gray.shape) != bg).astype(np.uint8) * 255
+    m = morph_clean(m, min_object_size=min_object_size)
+    if (m > 0).mean() < min_mask_ratio:
+        return full, True
+    return m, False
 
-        elif method == 'b1':
-            # B1: Otsu Thresholding pada kanal gray / kanal a/b
-            # Sel darah apusan Giemsa biasanya memiliki kontras tinggi pada grayscale atau kanal a/b
-            blur = cv2.GaussianBlur(gray, (5, 5), 0)
-            _, mask_raw = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-            
-            # Morfologi: Opening & Closing
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-            opened = cv2.morphologyEx(mask_raw, cv2.MORPH_OPEN, kernel, iterations=1)
-            mask = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, kernel, iterations=2)
-            
-            # Hapus objek sangat kecil
-            mask = self._remove_small_components(mask, min_size=60)
-            mask_status = self._evaluate_mask_quality(mask, h * w)
 
-        elif method == 'b2':
-            # B2: Adaptive Thresholding
-            blur = cv2.GaussianBlur(gray, (5, 5), 0)
-            mask_raw = cv2.adaptiveThreshold(
-                blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
-                cv2.THRESH_BINARY_INV, 15, 3
-            )
-            # Morfologi pembersihan
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-            opened = cv2.morphologyEx(mask_raw, cv2.MORPH_OPEN, kernel, iterations=1)
-            mask = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, kernel, iterations=1)
-            mask = self._remove_small_components(mask, min_size=80)
-            mask_status = self._evaluate_mask_quality(mask, h * w)
+def extract_features(
+    img: np.ndarray,
+    lab: np.ndarray,
+    gray: np.ndarray,
+    mask: np.ndarray,
+    img_size: int = 128,
+    glcm_levels: int = 32,
+) -> dict:
+    """Ekstraksi 46 fitur handcrafted (6 Bentuk + 18 Warna RGB/Lab + 12 GLCM + 10 LBP)."""
+    f = {}
+    inside = mask > 0
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if cnts:
+        c = max(cnts, key=cv2.contourArea)
+        perim = cv2.arcLength(c, True)
+        hull_area = cv2.contourArea(cv2.convexHull(c))
+        _, _, w, h = cv2.boundingRect(c)
+    else:
+        perim, hull_area, w, h = 0.0, 0.0, img_size, img_size
 
-        else:
-            # P1 (Usulan): K-Means clustering pada ruang warna Lab
-            # Pixel clustering dengan K=3 (Background, Sel Darah, Parasit/Kromatin)
-            pixels = lab.reshape((-1, 3)).astype(np.float32)
-            criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.2)
-            k = 3
-            _, labels, centers = cv2.kmeans(pixels, k, None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
-            
-            # Cari cluster foreground (sel darah merah / parasit yang bukan background terang)
-            # Kanal L di Lab menunjukkan kecerahan: background biasanya paling terang (L tinggi)
-            # atau sudut terjauh
-            l_values = centers[:, 0]
-            bg_cluster = np.argmax(l_values) # background biasanya cluster paling terang
-            
-            # Mask foreground adalah cluster selain background
-            fg_mask = (labels.flatten() != bg_cluster).astype(np.uint8) * 255
-            mask_raw = fg_mask.reshape((h, w))
+    area = float(inside.sum())
+    f.update(
+        shape_area=area,
+        shape_perimeter=perim,
+        shape_circularity=4.0 * np.pi * area / (perim ** 2 + 1e-9),
+        shape_area_ratio=area / mask.size,
+        shape_solidity=area / (hull_area + 1e-9),
+        shape_aspect_ratio=w / (h + 1e-9),
+    )
 
-            # Morfologi penyempurnaan
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-            opened = cv2.morphologyEx(mask_raw, cv2.MORPH_OPEN, kernel, iterations=1)
-            mask = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, kernel, iterations=2)
-            mask = self._remove_small_components(mask, min_size=100)
-            mask_status = self._evaluate_mask_quality(mask, h * w)
+    rgb = img[..., ::-1]
+    for name, arr in [
+        ('R', rgb[..., 0]), ('G', rgb[..., 1]), ('B', rgb[..., 2]),
+        ('L', lab[..., 0]), ('a', lab[..., 1]), ('b', lab[..., 2]),
+    ]:
+        v = arr[inside].astype(np.float64)
+        f[f'color_{name}_mean'] = float(v.mean())
+        f[f'color_{name}_std'] = float(v.std())
+        f[f'color_{name}_skew'] = float(np.nan_to_num(skew(v)))
 
-        return mask, mask_status
+    q = (gray.astype(np.int32) * glcm_levels // 256 + 1).astype(np.uint8)
+    q[~inside] = 0
+    P = graycomatrix(
+        q,
+        distances=GLCM_DIST,
+        angles=GLCM_ANGLES,
+        levels=glcm_levels + 1,
+        symmetric=True,
+    )
+    P = P[1:, 1:].astype(np.float64)
+    for prop in GLCM_PROPS:
+        vals = np.nan_to_num(graycoprops(P, prop)).mean(axis=1)
+        for d, v in zip(GLCM_DIST, vals):
+            f[f'glcm_{prop}_d{d}'] = float(v)
 
-    def _remove_small_components(self, binary_mask, min_size=80):
-        """Menghapus noise berupa komponen kecil."""
-        bool_mask = binary_mask > 0
-        try:
-            cleaned = morphology.remove_small_objects(bool_mask, max_size=min_size)
-        except (TypeError, ValueError):
-            cleaned = morphology.remove_small_objects(bool_mask, min_size=min_size)
-        return (cleaned.astype(np.uint8)) * 255
+    lbp = local_binary_pattern(gray, P=8, R=1, method='uniform')
+    hist, _ = np.histogram(lbp[inside], bins=np.arange(11), density=True)
+    for i, v in enumerate(hist):
+        f[f'lbp_{i}'] = float(np.nan_to_num(v))
+    return f
 
-    def _evaluate_mask_quality(self, mask, total_pixels):
-        """Mengevaluasi stabilitas dan kualitas mask sesuai ketentuan proyek."""
-        fg_pixels = np.count_nonzero(mask)
-        ratio = fg_pixels / total_pixels
-        if ratio < 0.05:
-            return "Mask Terlalu Kecil / Berpotensi Gagal"
-        elif ratio > 0.90:
-            return "Mask Kurang Diskriminatif (Hampir Penuh)"
-        else:
-            return "Stabil / Objek Terdeteksi"
 
-    def extract_features(self, preprocessed_data, mask):
-        """
-        Tahap 5 Ekstraksi Fitur Handcrafted:
-        - Luas, perimeter, circularity, rasio area
-        - Statistik warna (mean, std dev pada RGB & Lab)
-        - GLCM (kontras, dissimilarity, homogenitas, energi, korelasi)
-        - LBP (Local Binary Pattern)
-        """
-        h, w = preprocessed_data['gray'].shape
-        total_pixels = h * w
-        
-        # 1. Fitur Morfologi / Bentuk
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if contours:
-            main_contour = max(contours, key=cv2.contourArea)
-            area = float(cv2.contourArea(main_contour))
-            perimeter = float(cv2.arcLength(main_contour, True))
-            circularity = (4.0 * np.pi * area) / ((perimeter ** 2) + 1e-6)
-            circularity = min(1.0, max(0.0, float(circularity)))
-        else:
-            area = 0.0
-            perimeter = 0.0
-            circularity = 0.0
+def _encode_png_b64(img_arr: np.ndarray) -> str:
+    ok, buf = cv2.imencode('.png', img_arr)
+    if not ok:
+        return ''
+    return 'data:image/png;base64,' + base64.b64encode(buf.tobytes()).decode('ascii')
 
-        area_ratio = float(area / total_pixels)
 
-        shape_features = {
-            'area': round(area, 2),
-            'perimeter': round(perimeter, 2),
-            'circularity': round(circularity, 4),
-            'area_ratio': round(area_ratio, 4)
-        }
-
-        # 2. Fitur Statistik Warna (pada area foreground mask)
-        mask_bool = mask > 0
-        if np.any(mask_bool):
-            rgb = preprocessed_data['rgb']
-            lab = preprocessed_data['lab']
-            
-            r_vals = rgb[:, :, 0][mask_bool]
-            g_vals = rgb[:, :, 1][mask_bool]
-            b_vals = rgb[:, :, 2][mask_bool]
-            l_vals = lab[:, :, 0][mask_bool]
-            a_vals = lab[:, :, 1][mask_bool]
-            b_ch_vals = lab[:, :, 2][mask_bool]
-
-            color_features = {
-                'mean_r': round(float(np.mean(r_vals)), 2),
-                'std_r': round(float(np.std(r_vals)), 2),
-                'mean_g': round(float(np.mean(g_vals)), 2),
-                'std_g': round(float(np.std(g_vals)), 2),
-                'mean_b': round(float(np.mean(b_vals)), 2),
-                'std_b': round(float(np.std(b_vals)), 2),
-                'mean_l': round(float(np.mean(l_vals)), 2),
-                'std_l': round(float(np.std(l_vals)), 2),
-                'mean_a': round(float(np.mean(a_vals)), 2),
-                'mean_b_ch': round(float(np.mean(b_ch_vals)), 2),
-            }
-        else:
-            color_features = {
-                'mean_r': 0.0, 'std_r': 0.0, 'mean_g': 0.0, 'std_g': 0.0,
-                'mean_b': 0.0, 'std_b': 0.0, 'mean_l': 0.0, 'std_l': 0.0,
-                'mean_a': 0.0, 'mean_b_ch': 0.0
-            }
-
-        # 3. Fitur Tekstur GLCM
-        gray = preprocessed_data['gray']
-        # Masking grayscale untuk fokus pada area sel
-        masked_gray = np.where(mask > 0, gray, 0)
-        # GLCM dengan jarak 1 dan sudut [0, 45, 90, 135 derajat]
-        glcm = graycomatrix(masked_gray, distances=[1], angles=[0, np.pi/4, np.pi/2, 3*np.pi/4], levels=256, symmetric=True, normed=True)
-        
-        glcm_contrast = float(np.mean(graycoprops(glcm, 'contrast')))
-        glcm_dissimilarity = float(np.mean(graycoprops(glcm, 'dissimilarity')))
-        glcm_homogeneity = float(np.mean(graycoprops(glcm, 'homogeneity')))
-        glcm_energy = float(np.mean(graycoprops(glcm, 'energy')))
-        glcm_correlation = float(np.mean(graycoprops(glcm, 'correlation')))
-
-        # 4. Fitur Tekstur LBP
-        # Titik tetangga 8, radius 1
-        lbp = local_binary_pattern(gray, P=8, R=1, method='uniform')
-        lbp_hist, _ = np.histogram(lbp[mask > 0] if np.any(mask > 0) else lbp, bins=10, range=(0, 10), density=True)
-        lbp_energy = float(np.sum(lbp_hist ** 2))
-
-        texture_features = {
-            'glcm_contrast': round(glcm_contrast, 3),
-            'glcm_dissimilarity': round(glcm_dissimilarity, 3),
-            'glcm_homogeneity': round(glcm_homogeneity, 4),
-            'glcm_energy': round(glcm_energy, 4),
-            'glcm_correlation': round(glcm_correlation, 4),
-            'lbp_energy': round(lbp_energy, 4)
-        }
-
-        # Gabungkan vektor fitur numerik 1D untuk classifier
-        feature_vector = np.array([
-            shape_features['area'],
-            shape_features['perimeter'],
-            shape_features['circularity'],
-            shape_features['area_ratio'],
-            color_features['mean_r'],
-            color_features['mean_g'],
-            color_features['mean_b'],
-            color_features['mean_l'],
-            color_features['mean_a'],
-            color_features['mean_b_ch'],
-            texture_features['glcm_contrast'],
-            texture_features['glcm_homogeneity'],
-            texture_features['glcm_energy'],
-            texture_features['glcm_correlation'],
-            texture_features['lbp_energy']
-        ], dtype=np.float32)
-
-        return {
-            'shape': shape_features,
-            'color': color_features,
-            'texture': texture_features,
-            'vector': feature_vector
-        }
-
-    def mask_to_base64(self, mask):
-        """Konversi mask biner ke Base64 PNG untuk ditampilkan di Flutter UI."""
-        _, buffer = cv2.imencode('.png', mask)
-        return base64.b64encode(buffer).decode('utf-8')
-
-    def process_full(self, img_bytes, method='p1'):
-        """Menjalankan seluruh alur PCD."""
-        # Decode citra dari bytes
-        nparr = np.frombuffer(img_bytes, np.uint8)
-        img_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-        if img_bgr is None:
-            raise ValueError("Gagal membaca file citra. Pastikan format citra valid (JPG/PNG).")
-
-        # 1. Preprocessing
-        prep = self.preprocess(img_bgr)
-
-        # 2. Segmentasi & Morfologi
-        mask, mask_status = self.segment(prep, method=method)
-
-        # 3. Ekstraksi Fitur
-        features = self.extract_features(prep, mask)
-
-        # 4. Mask biner format Base64
-        mask_base64 = self.mask_to_base64(mask)
-
-        return {
-            'mask_base64': mask_base64,
-            'mask_status': mask_status,
-            'features': features,
-            'prep_data': prep
-        }
+def make_visual_overlays(img_bgr: np.ndarray, mask_p1: np.ndarray) -> dict:
+    """Membuat visualisasi base64 opsional: citra CLAHE, mask biner P1, & overlay kontur hijau."""
+    overlay = img_bgr.copy()
+    cnts, _ = cv2.findContours(mask_p1, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(overlay, cnts, -1, (0, 255, 0), 1)
+    return {
+        'preprocessed_clahe_png': _encode_png_b64(img_bgr),
+        'mask_p1_png': _encode_png_b64(mask_p1),
+        'contour_overlay_png': _encode_png_b64(overlay),
+    }

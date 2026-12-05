@@ -1,6 +1,8 @@
 /// Data models representing the PCD (Digital Image Processing) pipeline,
-/// handcrafted features, and comparative classification results for Malaria microscopy.
+/// handcrafted features, and classification results for Malaria microscopy.
 library;
+
+import '../services/api_service.dart';
 
 enum SegmentationMethod {
   b0(
@@ -29,9 +31,9 @@ enum SegmentationMethod {
   p1(
     code: 'p1',
     shortLabel: 'P1 K-Means',
-    fullTitle: 'P1: K-Means Lab Clustering',
+    fullTitle: 'P1: K-Means CIE L*a*b* + Morfologi',
     description:
-        'Proposed 3-cluster partition in CIE Lab color space + morphology',
+        'Segmentasi P1 (K-Means k=3 CIE L*a*b* + Morfologi) dengan 46 fitur handcrafted',
     isProposed: true,
   );
 
@@ -53,8 +55,8 @@ enum SegmentationMethod {
 enum ClassifierType {
   svm(
     code: 'svm',
-    label: 'SVM (RBF Kernel)',
-    subtitle: 'Trained Support Vector Machine',
+    label: 'SVM (Linear, C=10)',
+    subtitle: 'Model Terbaik • 46 Fitur Handcrafted',
   ),
   knn(code: 'knn', label: 'KNN (k=5)', subtitle: 'Non-parametric Baseline');
 
@@ -87,12 +89,16 @@ class ShapeFeatures {
   final double perimeter; // in px
   final double circularity; // 4π*Area/P², 0.00 to 1.00
   final double areaRatio; // Object-to-image area ratio
+  final double? solidity;
+  final double? aspectRatio;
 
   const ShapeFeatures({
     required this.area,
     required this.perimeter,
     required this.circularity,
     required this.areaRatio,
+    this.solidity,
+    this.aspectRatio,
   });
 }
 
@@ -122,14 +128,19 @@ class LatencyMetrics {
   final int prepAndSegMs;
   final int featureExtractionMs;
   final int classificationMs;
+  final double? totalOverrideMs;
 
   const LatencyMetrics({
     required this.prepAndSegMs,
     required this.featureExtractionMs,
     required this.classificationMs,
+    this.totalOverrideMs,
   });
 
-  int get totalMs => prepAndSegMs + featureExtractionMs + classificationMs;
+  int get totalMs =>
+      totalOverrideMs != null
+          ? totalOverrideMs!.round()
+          : prepAndSegMs + featureExtractionMs + classificationMs;
 }
 
 class SpecimenSample {
@@ -153,8 +164,13 @@ class SegmentationAnalysisResult {
   final SegmentationMethod method;
   final ClassifierType classifier;
   final CellClass predictedClass;
-  final double confidence; // e.g. 96.4
-  final String maskStatus; // e.g. "Optimal / Stabil"
+  final double confidence; // 0-100
+  final double? decisionScore; // SVM decision_function signed margin
+  final String? confidenceLevel; // Tinggi / Sedang / Rendah
+  final bool segFailed; // true bila segmentasi P1 fallback ke seluruh citra
+  final bool hasDetailedFeatures;
+  final int featureCount;
+  final String maskStatus;
   final double fgBgRatio; // percentage e.g. 28.4%
   final ShapeFeatures shape;
   final ColorTextureFeatures colorTexture;
@@ -164,10 +180,10 @@ class SegmentationAnalysisResult {
   /// true bila hasil berasal dari backend sungguhan (bukan data contoh/simulasi).
   final bool isReal;
 
-  /// true bila backend memakai model .pkl hasil training (bukan heuristik).
+  /// true bila backend memakai model terlatih (.joblib/.pkl).
   final bool isProductionModel;
 
-  /// Respons JSON mentah backend (dipakai saat menyimpan ke Supabase).
+  /// Respons JSON ternormalisasi backend (dipakai saat menyimpan ke riwayat/Supabase).
   final Map<String, dynamic>? rawResponse;
 
   const SegmentationAnalysisResult({
@@ -182,18 +198,26 @@ class SegmentationAnalysisResult {
     required this.colorTexture,
     required this.latency,
     required this.xaiExplanation,
+    this.decisionScore,
+    this.confidenceLevel,
+    this.segFailed = false,
+    this.hasDetailedFeatures = true,
+    this.featureCount = 46,
     this.isReal = false,
     this.isProductionModel = false,
     this.rawResponse,
   });
 
-  /// Bangun hasil dari respons JSON backend Flask (/api/analyze).
+  /// Bangun hasil dari respons JSON backend FastAPI (`POST /predict`).
   factory SegmentationAnalysisResult.fromBackend(
-    Map<String, dynamic> json, {
-    required SegmentationMethod method,
-    required ClassifierType classifier,
+    Map<String, dynamic> rawJson, {
+    SegmentationMethod method = SegmentationMethod.p1,
+    ClassifierType classifier = ClassifierType.svm,
   }) {
+    final json = ApiService.normalizePredictResponse(rawJson);
+
     double d(dynamic v) => v is num ? v.toDouble() : 0.0;
+    double? dOpt(dynamic v) => v is num ? v.toDouble() : null;
     Map<String, dynamic> m(dynamic v) =>
         Map<String, dynamic>.from((v as Map?) ?? const {});
 
@@ -201,6 +225,7 @@ class SegmentationAnalysisResult {
     final shape = m(features['shape']);
     final color = m(features['color']);
     final texture = m(features['texture']);
+    final maskQc = m(json['mask_qc']);
     final timing = m(json['timing']);
 
     final predicted =
@@ -208,38 +233,84 @@ class SegmentationAnalysisResult {
         ? CellClass.parasitized
         : CellClass.uninfected;
     final production = json['is_production_model'] == true;
+    final decisionScore = dOpt(json['decision_score']);
+    final confidenceLevel = json['confidence_level']?.toString();
+    final segFailed = maskQc['seg_failed'] == true;
+    final hasDetailed = json['has_detailed_features'] == true;
+    final nFeatures = (json['n_features'] as num?)?.toInt() ?? 46;
 
+    final areaRatio = dOpt(shape['area_ratio']) ?? d(maskQc['shape_area_ratio']);
+    final circularity =
+        dOpt(shape['circularity']) ?? d(maskQc['shape_circularity']);
     final contrast = d(texture['glcm_contrast']);
     final stdL = d(color['std_l']);
-    final xai = StringBuffer()
-      ..write(
-        '${method.shortLabel}: kontras GLCM ${contrast.toStringAsFixed(2)}, '
-        'simpangan baku L* ${stdL.toStringAsFixed(2)}, '
-        'sirkularitas ${d(shape['circularity']).toStringAsFixed(3)}. ',
-      )
-      ..write(
-        production ? 'Prediksi memakai model terlatih (${classifier.label}).' : 'Prediksi memakai mode heuristik karena model .pkl belum dimuat di backend.',
+
+    final scoreText = decisionScore != null
+        ? 'Skor margin SVM ${decisionScore >= 0 ? '+' : ''}${decisionScore.toStringAsFixed(4)}'
+          '${confidenceLevel != null ? ' ($confidenceLevel)' : ''}. '
+        : '';
+
+    final xai = StringBuffer();
+    if (hasDetailed) {
+      xai
+        ..write(
+          'Pipeline P1 + SVM ($nFeatures fitur): kontras GLCM ${contrast.toStringAsFixed(2)}, '
+          'simpangan baku L* ${stdL.toStringAsFixed(2)}, '
+          'sirkularitas ${circularity.toStringAsFixed(3)}, '
+          'rasio area ${(areaRatio * 100).toStringAsFixed(1)}%. ',
+        )
+        ..write(scoreText);
+    } else {
+      xai
+        ..write(
+          'Pipeline P1 + SVM ($nFeatures fitur): rasio area mask '
+          '${(areaRatio * 100).toStringAsFixed(1)}%, '
+          'sirkularitas ${circularity.toStringAsFixed(3)}. ',
+        )
+        ..write(scoreText);
+    }
+    if (segFailed) {
+      xai.write(
+        'Catatan: segmentasi P1 memakai fallback seluruh citra karena area mask di bawah ambang minimum.',
       );
+    } else {
+      xai.write(
+        production
+            ? 'Prediksi dihasilkan langsung oleh model terlatih malaria_p1_svm.joblib.'
+            : 'Prediksi memakai mode heuristik.',
+      );
+    }
+
+    final totalOverride =
+        dOpt(timing['total_ms']) ?? dOpt(json['inference_ms']);
 
     return SegmentationAnalysisResult(
       specimen: SpecimenSample(
         id: 'UPLOAD-${DateTime.now().millisecondsSinceEpoch}',
         name: 'Citra Unggahan (${predicted.label})',
-        stage: 'Hasil analisis backend',
+        stage: 'Hasil analisis P1 + SVM',
         actualClass: predicted,
-        stainDescription: 'Citra dari kamera/galeri pengguna',
+        stainDescription: 'Citra unggahan pengguna',
       ),
       method: method,
       classifier: classifier,
       predictedClass: predicted,
       confidence: d(json['confidence']),
-      maskStatus: (json['mask_status'] ?? '').toString(),
-      fgBgRatio: d(shape['area_ratio']) * 100,
+      decisionScore: decisionScore,
+      confidenceLevel: confidenceLevel,
+      segFailed: segFailed,
+      hasDetailedFeatures: hasDetailed,
+      featureCount: nFeatures,
+      maskStatus: (json['mask_status'] ?? 'Optimal / Stabil (K-Means P1)')
+          .toString(),
+      fgBgRatio: areaRatio * 100,
       shape: ShapeFeatures(
         area: d(shape['area']),
         perimeter: d(shape['perimeter']),
-        circularity: d(shape['circularity']),
-        areaRatio: d(shape['area_ratio']),
+        circularity: circularity,
+        areaRatio: areaRatio,
+        solidity: dOpt(shape['solidity']),
+        aspectRatio: dOpt(shape['aspect_ratio']),
       ),
       colorTexture: ColorTextureFeatures(
         meanL: d(color['mean_l']),
@@ -253,8 +324,9 @@ class SegmentationAnalysisResult {
       ),
       latency: LatencyMetrics(
         prepAndSegMs: d(timing['preprocessing_ms']).round(),
-        featureExtractionMs: 0,
+        featureExtractionMs: d(timing['feature_extraction_ms']).round(),
         classificationMs: d(timing['inference_ms']).round(),
+        totalOverrideMs: totalOverride,
       ),
       xaiExplanation: xai.toString(),
       isReal: true,
@@ -264,8 +336,7 @@ class SegmentationAnalysisResult {
   }
 }
 
-/// Repository providing authentic baseline and proposed evaluation data
-/// adhering to the official Kelompok 4 Pengolahan Citra Digital project specifications.
+/// Repository providing fallback simulation data when the P1+SVM server is offline.
 class MockAnalysisRepository {
   static const List<SpecimenSample> presetSamples = [
     SpecimenSample(
@@ -300,133 +371,44 @@ class MockAnalysisRepository {
 
   static SegmentationAnalysisResult evaluate({
     required SpecimenSample specimen,
-    required SegmentationMethod method,
-    required ClassifierType classifier,
+    SegmentationMethod method = SegmentationMethod.p1,
+    ClassifierType classifier = ClassifierType.svm,
   }) {
     final bool isParasitized = specimen.actualClass == CellClass.parasitized;
 
-    // Dynamically calculate metrics depending on the specific segmentation algorithm
-    double confidence;
-    String maskStatus;
-    double fgBgRatio;
-    int prepSegMs;
-    int featMs = 14;
-    int classMs = classifier == ClassifierType.svm ? 112 : 58;
+    const double fgBgRatio = 28.4;
+    const int prepSegMs = 34;
+    const int featMs = 14;
+    const int classMs = 3;
+    final double decisionScore = isParasitized ? 2.4180 : -2.8640;
+    final double confidence = ApiService.confidenceFromDecisionScore(
+      decisionScore,
+    );
 
-    ShapeFeatures shape;
-    ColorTextureFeatures colorTexture;
-    String xaiExplanation;
+    final shape = ShapeFeatures(
+      area: isParasitized ? 4650.0 : 4340.0,
+      perimeter: isParasitized ? 258.2 : 242.0,
+      circularity: isParasitized ? 0.876 : 0.931,
+      areaRatio: isParasitized ? 0.284 : 0.265,
+      solidity: isParasitized ? 0.942 : 0.974,
+      aspectRatio: isParasitized ? 1.08 : 1.02,
+    );
 
-    switch (method) {
-      case SegmentationMethod.b0:
-        // Whole image baseline: No segmentation masking
-        fgBgRatio = 100.0;
-        prepSegMs = 2;
-        maskStatus = 'Kontrol: Seluruh Kanvas Citra';
-        confidence = isParasitized ? 84.2 : 88.5;
-        shape = const ShapeFeatures(
-          area: 16384.0,
-          perimeter: 512.0,
-          circularity: 0.785,
-          areaRatio: 1.000,
-        );
-        colorTexture = ColorTextureFeatures(
-          meanL: isParasitized ? 58.4 : 64.2,
-          stdL: isParasitized ? 19.8 : 9.5,
-          meanA: isParasitized ? 17.1 : 13.8,
-          meanB: isParasitized ? -6.2 : 2.1,
-          glcmContrast: isParasitized ? 26.5 : 8.4,
-          glcmHomogeneity: isParasitized ? 0.742 : 0.912,
-          glcmEnergy: 0.380,
-          lbpEnergy: 0.365,
-        );
-        xaiExplanation =
-            'B0 Baseline: Ekstraksi fitur dari seluruh kanvas tanpa isolasi batas sel. '
-            'Rasio noise background tinggi menyebabkan confidence menurun.';
-        break;
+    final colorTexture = ColorTextureFeatures(
+      meanL: isParasitized ? 54.2 : 62.1,
+      stdL: isParasitized ? 16.4 : 7.9,
+      meanA: isParasitized ? 18.2 : 14.1,
+      meanB: isParasitized ? -8.4 : 2.3,
+      glcmContrast: isParasitized ? 19.42 : 5.80,
+      glcmHomogeneity: isParasitized ? 0.812 : 0.945,
+      glcmEnergy: 0.452,
+      lbpEnergy: 0.418,
+    );
 
-      case SegmentationMethod.b1:
-        // Otsu Thresholding: Sensitive to stain gradients
-        fgBgRatio = isParasitized ? 14.8 : 22.4;
-        prepSegMs = 18;
-        maskStatus = 'Sensitif Variasi Gradien Pewarnaan';
-        confidence = isParasitized ? 89.6 : 93.1;
-        shape = ShapeFeatures(
-          area: isParasitized ? 840.0 : 1290.0,
-          perimeter: isParasitized ? 112.4 : 128.0,
-          circularity: isParasitized ? 0.835 : 0.980,
-          areaRatio: isParasitized ? 0.051 : 0.078,
-        );
-        colorTexture = ColorTextureFeatures(
-          meanL: isParasitized ? 52.8 : 61.5,
-          stdL: isParasitized ? 15.2 : 8.1,
-          meanA: isParasitized ? 18.6 : 14.2,
-          meanB: isParasitized ? -7.8 : 1.9,
-          glcmContrast: isParasitized ? 17.8 : 6.1,
-          glcmHomogeneity: isParasitized ? 0.825 : 0.938,
-          glcmEnergy: 0.440,
-          lbpEnergy: 0.420,
-        );
-        xaiExplanation =
-            'B1 Otsu: Thresholding global bimodal memisahkan piksel kromatin, '
-            'namun rentan under-segmentation pada stroma eritrosit pucat.';
-        break;
-
-      case SegmentationMethod.b2:
-        // Adaptive Gaussian: Sharp edges, hollow body
-        fgBgRatio = isParasitized ? 21.0 : 25.8;
-        prepSegMs = 24;
-        maskStatus = 'Tepi Membran Tajam (Hollow Body)';
-        confidence = isParasitized ? 92.4 : 95.0;
-        shape = ShapeFeatures(
-          area: isParasitized ? 1180.0 : 1340.0,
-          perimeter: isParasitized ? 134.0 : 131.5,
-          circularity: isParasitized ? 0.890 : 0.975,
-          areaRatio: isParasitized ? 0.072 : 0.081,
-        );
-        colorTexture = ColorTextureFeatures(
-          meanL: isParasitized ? 53.6 : 62.0,
-          stdL: isParasitized ? 16.0 : 8.0,
-          meanA: isParasitized ? 18.0 : 14.0,
-          meanB: isParasitized ? -8.0 : 2.0,
-          glcmContrast: isParasitized ? 18.9 : 6.0,
-          glcmHomogeneity: isParasitized ? 0.818 : 0.942,
-          glcmEnergy: 0.448,
-          lbpEnergy: 0.435,
-        );
-        xaiExplanation =
-            'B2 Adaptive: Ambang batas lokal mendeteksi kontur cincin trofozoit dengan presisi tepi tinggi, '
-            'tetapi membutuhkan penutupan morfologi ekstra pada interior sel.';
-        break;
-
-      case SegmentationMethod.p1:
-        // Proposed P1: K-Means in CIE Lab Color Space
-        fgBgRatio = isParasitized ? 28.4 : 26.5;
-        prepSegMs = 42;
-        maskStatus = 'Optimal / Stabil (Klaster Lab)';
-        confidence = isParasitized ? 96.4 : 98.6;
-        shape = ShapeFeatures(
-          area: isParasitized ? 1420.0 : 1380.0,
-          perimeter: isParasitized ? 138.2 : 132.0,
-          circularity: isParasitized ? 0.932 : 0.985,
-          areaRatio: isParasitized ? 0.086 : 0.084,
-        );
-        colorTexture = ColorTextureFeatures(
-          meanL: isParasitized ? 54.2 : 62.1,
-          stdL: isParasitized ? 16.4 : 7.9,
-          meanA: isParasitized ? 18.2 : 14.1,
-          meanB: isParasitized ? -8.4 : 2.3,
-          glcmContrast: isParasitized ? 19.42 : 5.80,
-          glcmHomogeneity: isParasitized ? 0.812 : 0.945,
-          glcmEnergy: 0.452,
-          lbpEnergy: 0.418,
-        );
-        xaiExplanation =
-            'P1 K-Means Usulan: Klasterisasi warna Lab secara efektif mengisolasi klaster '
-            'kromatin Giemsa dan sitoplasma eritrosit. Menghasilkan kontras GLCM paling diskriminatif '
-            '(19.42 vs 5.80 pada kontrol sehat).';
-        break;
-    }
+    final xaiExplanation =
+        'Mode Simulasi P1 + SVM: klasterisasi warna CIE L*a*b* (k=3) + morfologi '
+        'mengisolasi area sel dan mengekstraksi 46 fitur handcrafted. '
+        'Hubungkan server API P1 + SVM untuk mendapatkan inferensi asli dari malaria_p1_svm.joblib.';
 
     return SegmentationAnalysisResult(
       specimen: specimen,
@@ -436,11 +418,16 @@ class MockAnalysisRepository {
           ? CellClass.parasitized
           : CellClass.uninfected,
       confidence: confidence,
-      maskStatus: maskStatus,
+      decisionScore: decisionScore,
+      confidenceLevel: 'Tinggi',
+      segFailed: false,
+      hasDetailedFeatures: true,
+      featureCount: 46,
+      maskStatus: 'Optimal / Stabil (Klaster Lab P1)',
       fgBgRatio: fgBgRatio,
       shape: shape,
       colorTexture: colorTexture,
-      latency: LatencyMetrics(
+      latency: const LatencyMetrics(
         prepAndSegMs: prepSegMs,
         featureExtractionMs: featMs,
         classificationMs: classMs,

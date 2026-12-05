@@ -20,6 +20,7 @@ class DetectionResultScreen extends StatefulWidget {
   final SegmentationAnalysisResult analysis;
   final Uint8List? imageBytes;
   final Uint8List? maskBytes;
+  final Uint8List? contourOverlayBytes;
   final bool isResearcher;
   final bool isSimulation;
   final DateTime analyzedAt;
@@ -29,6 +30,7 @@ class DetectionResultScreen extends StatefulWidget {
     required this.analysis,
     this.imageBytes,
     this.maskBytes,
+    this.contourOverlayBytes,
     required this.isResearcher,
     required this.isSimulation,
     required this.analyzedAt,
@@ -96,34 +98,41 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
       'app': AppConstants.appName,
       'analyzed_at': widget.analyzedAt.toIso8601String(),
       'sample_code': _codeCtrl.text.trim(),
+      'pipeline': 'P1 + SVM',
       'prediction': widget.analysis.predictedClass.isInfected
           ? 'Parasitized'
           : 'Uninfected',
       'confidence_score': widget.analysis.confidence,
+      if (widget.analysis.decisionScore != null)
+        'decision_score': widget.analysis.decisionScore,
+      if (widget.analysis.confidenceLevel != null)
+        'confidence_level': widget.analysis.confidenceLevel,
       'method': widget.analysis.method.fullTitle,
       'classifier': widget.analysis.classifier.label,
       'mode': widget.isSimulation
           ? 'Simulasi'
           : (widget.analysis.isProductionModel
-                ? 'Model Produksi'
+                ? 'Model Produksi (malaria_p1_svm.joblib)'
                 : 'Heuristik Backend'),
       'disclaimer': AppConstants.aiDisclaimerShort,
-      'features': {
-        'shape': {
-          'area': widget.analysis.shape.area,
-          'perimeter': widget.analysis.shape.perimeter,
-          'circularity': widget.analysis.shape.circularity,
-          'area_ratio': widget.analysis.shape.areaRatio,
-        },
-        'color_texture': {
-          'mean_l': widget.analysis.colorTexture.meanL,
-          'std_l': widget.analysis.colorTexture.stdL,
-          'mean_a': widget.analysis.colorTexture.meanA,
-          'glcm_contrast': widget.analysis.colorTexture.glcmContrast,
-          'glcm_homogeneity': widget.analysis.colorTexture.glcmHomogeneity,
-          'lbp_energy': widget.analysis.colorTexture.lbpEnergy,
-        },
-      },
+      'features':
+          widget.analysis.rawResponse?['features'] ??
+          {
+            'shape': {
+              'area': widget.analysis.shape.area,
+              'perimeter': widget.analysis.shape.perimeter,
+              'circularity': widget.analysis.shape.circularity,
+              'area_ratio': widget.analysis.shape.areaRatio,
+            },
+            'color_texture': {
+              'mean_l': widget.analysis.colorTexture.meanL,
+              'std_l': widget.analysis.colorTexture.stdL,
+              'mean_a': widget.analysis.colorTexture.meanA,
+              'glcm_contrast': widget.analysis.colorTexture.glcmContrast,
+              'glcm_homogeneity': widget.analysis.colorTexture.glcmHomogeneity,
+              'lbp_energy': widget.analysis.colorTexture.lbpEnergy,
+            },
+          },
     };
     await Clipboard.setData(
       ClipboardData(text: const JsonEncoder.withIndent('  ').convert(payload)),
@@ -199,12 +208,13 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                 const SizedBox(height: AppSpacing.lg),
               ],
 
-              // 1. Citra yang dianalisis (Peneliti dapat melihat split Mask AI berlabel jelas)
+              // 1. Citra yang dianalisis (Peneliti dapat melihat split Mask & Kontur P1 berlabel jelas)
               if (widget.isResearcher)
                 MaskSplitInspector(
                   analysis: widget.analysis,
                   customImageBytes: widget.imageBytes,
                   backendMaskBytes: widget.maskBytes,
+                  contourOverlayBytes: widget.contourOverlayBytes,
                 )
               else
                 AppCard(
@@ -306,6 +316,17 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
+                          if (widget.analysis.decisionScore != null) ...[
+                            Text(
+                              'Skor Margin SVM: ${widget.analysis.decisionScore! >= 0 ? '+' : ''}${widget.analysis.decisionScore!.toStringAsFixed(4)}'
+                              '${widget.analysis.confidenceLevel != null ? ' • Kategori: ${widget.analysis.confidenceLevel}' : ''}',
+                              style: AppTextStyles.small.copyWith(
+                                color: AppColors.deepNavy,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
                           Text(
                             'Skor ini adalah tingkat keyakinan model terhadap klasifikasi citra, bukan probabilitas diagnosis medis.',
                             style: AppTextStyles.small.copyWith(
@@ -326,6 +347,13 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                       label: 'Model AI',
                       value:
                           '${widget.analysis.method.shortLabel} • ${widget.analysis.classifier.label}',
+                    ),
+                    const SizedBox(height: 6),
+                    _MetaRow(
+                      label: 'Sumber Inferensi',
+                      value: widget.isSimulation
+                          ? 'Simulasi (Server Offline)'
+                          : 'API P1 + SVM (Terlatih)',
                     ),
                   ],
                 ),

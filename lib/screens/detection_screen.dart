@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
@@ -13,11 +12,10 @@ import '../services/auth_service.dart';
 import '../services/image_quality_service.dart';
 import '../shared/components/app_components.dart';
 import '../shared/widgets/app_icons.dart';
-import 'compare_screen.dart';
 import 'detection_result_screen.dart';
 
 /// Halaman Deteksi / Unggah Citra Mikroskopis (DESIGN.md 9.6).
-/// Mengikuti alur wajib: pilih sumber → unggah → preview → cek kualitas → konfirmasi → analisis → hasil.
+/// Menggunakan model terbaik tunggal: P1 (K-Means CIE L*a*b* + Morfologi) + SVM Linear.
 class DetectionScreen extends StatefulWidget {
   const DetectionScreen({super.key});
 
@@ -26,10 +24,8 @@ class DetectionScreen extends StatefulWidget {
 }
 
 class _DetectionScreenState extends State<DetectionScreen> {
-  final ImagePicker _picker = ImagePicker();
-
   UserProfile? _profile;
-  bool _serverOnline = false;
+  ApiHealthInfo? _healthInfo;
 
   // State unggahan yang belum dikonfirmasi
   Uint8List? _selectedBytes;
@@ -37,11 +33,9 @@ class _DetectionScreenState extends State<DetectionScreen> {
   ImageQualityReport? _qualityReport;
   SpecimenSample? _selectedPreset; // Opsional untuk pengujian simulasi
 
-  // Pengaturan teknis (hanya tampil untuk Peneliti)
-  SegmentationMethod _method = SegmentationMethod.p1;
-  ClassifierType _classifier = ClassifierType.svm;
-
   bool _analyzing = false;
+
+  bool get _serverOnline => _healthInfo?.online ?? false;
 
   @override
   void initState() {
@@ -58,21 +52,20 @@ class _DetectionScreenState extends State<DetectionScreen> {
 
   Future<void> _loadContext() async {
     final p = await AuthService.fetchProfile();
-    final online = await ApiService.isOnline();
+    final health = await ApiService.fetchHealth();
     if (!mounted) return;
     setState(() {
       _profile = p;
-      _serverOnline = online;
+      _healthInfo = health;
     });
   }
 
-  Future<void> _pickImage(ImageSource source) async {
+  Future<void> _uploadImage() async {
     try {
-      final picked = await _picker.pickImage(
-        source: source,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 92,
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'Upload Citra Sampel Darah (PNG/JPG)',
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
@@ -88,7 +81,7 @@ class _DetectionScreenState extends State<DetectionScreen> {
       if (mounted) {
         showAppSnackBar(
           context,
-          'Gagal membuka ${source == ImageSource.camera ? 'kamera' : 'galeri'}: $e',
+          'Gagal mengunggah gambar: $e',
           isError: true,
         );
       }
@@ -108,7 +101,7 @@ class _DetectionScreenState extends State<DetectionScreen> {
         isResolutionAdequate: true,
         isFileSizeAcceptable: true,
         notes: [
-          'Sampel contoh preset untuk simulasi alur analisis tanpa file kamera.',
+          'Sampel contoh preset untuk simulasi alur analisis tanpa berkas unggahan.',
           'Hasil yang ditampilkan akan diberi label Simulasi secara eksplisit.',
         ],
       );
@@ -129,48 +122,70 @@ class _DetectionScreenState extends State<DetectionScreen> {
     setState(() => _analyzing = true);
 
     final isResearcher = _profile?.isResearcher ?? false;
-    final activeMethod = isResearcher ? _method : SegmentationMethod.p1;
-    final activeClf = isResearcher ? _classifier : ClassifierType.svm;
 
     try {
       SegmentationAnalysisResult result;
       Uint8List? maskBytes;
+      Uint8List? contourOverlayBytes;
       bool usedSimulationFallback = false;
 
       if (_selectedBytes != null) {
         try {
-          final json = await ApiService.analyze(
+          final json = await ApiService.predict(
             imageBytes: _selectedBytes!,
-            method: activeMethod.code,
-            classifier: activeClf.code,
+            filename: _selectedFileName ?? 'sample.png',
+            includeVisual: true,
           );
-          final maskB64 = json['mask_base64'] as String?;
-          if (maskB64 != null && maskB64.isNotEmpty) {
-            maskBytes = base64Decode(maskB64);
-          }
+          final visuals = Map<String, dynamic>.from(
+            (json['visuals'] as Map?) ?? const {},
+          );
+          maskBytes = ApiService.decodeBase64Image(
+            (visuals['mask_p1_png'] as String?) ??
+                (json['mask_base64'] as String?),
+          );
+          contourOverlayBytes = ApiService.decodeBase64Image(
+            visuals['contour_overlay_png'] as String?,
+          );
           result = SegmentationAnalysisResult.fromBackend(
             json,
-            method: activeMethod,
-            classifier: activeClf,
+            method: SegmentationMethod.p1,
+            classifier: ClassifierType.svm,
           );
+        } on ApiServerException catch (e) {
+          // Server aktif namun menolak berkas/permintaan (mis. bukan PNG/JPG valid).
+          if (!mounted) return;
+          setState(() => _analyzing = false);
+          showAppSnackBar(
+            context,
+            'Server API menolak citra: ${e.message}',
+            isError: true,
+          );
+          return;
         } catch (_) {
           // Server belum terjangkau -> fallback simulasi yang jujur & berlabel jelas
-          await Future<void>.delayed(const Duration(milliseconds: 850));
+          final baseUrl = await ApiService.getBaseUrl();
+          await Future<void>.delayed(const Duration(milliseconds: 650));
           usedSimulationFallback = true;
           final idx = _selectedBytes!.length % 2 == 0 ? 0 : 2;
           result = MockAnalysisRepository.evaluate(
             specimen: MockAnalysisRepository.presetSamples[idx],
-            method: activeMethod,
-            classifier: activeClf,
+            method: SegmentationMethod.p1,
+            classifier: ClassifierType.svm,
           );
+          if (mounted) {
+            showAppSnackBar(
+              context,
+              'Server API tidak terjangkau ($baseUrl). Menampilkan hasil simulasi.',
+            );
+          }
         }
       } else {
-        await Future<void>.delayed(const Duration(milliseconds: 750));
+        await Future<void>.delayed(const Duration(milliseconds: 650));
         usedSimulationFallback = true;
         result = MockAnalysisRepository.evaluate(
           specimen: _selectedPreset!,
-          method: activeMethod,
-          classifier: activeClf,
+          method: SegmentationMethod.p1,
+          classifier: ClassifierType.svm,
         );
       }
 
@@ -183,6 +198,7 @@ class _DetectionScreenState extends State<DetectionScreen> {
             analysis: result,
             imageBytes: _selectedBytes,
             maskBytes: maskBytes,
+            contourOverlayBytes: contourOverlayBytes,
             isResearcher: isResearcher,
             isSimulation: usedSimulationFallback || !result.isReal,
             analyzedAt: DateTime.now(),
@@ -210,18 +226,17 @@ class _DetectionScreenState extends State<DetectionScreen> {
       appBar: AppBar(
         title: const Text('Deteksi Malaria AI'),
         actions: [
-          if (isResearcher)
-            IconButton(
-              tooltip: 'Pengaturan Server Backend AI',
-              icon: Icon(
-                Icons.dns_outlined,
-                color: _serverOnline
-                    ? AppColors.success
-                    : AppColors.textSecondary,
-              ),
-              onPressed: () =>
-                  showServerUrlDialog(context, onSaved: _loadContext),
+          IconButton(
+            tooltip: 'Pengaturan Server API P1 + SVM',
+            icon: Icon(
+              Icons.dns_outlined,
+              color: _serverOnline
+                  ? AppColors.success
+                  : AppColors.textSecondary,
             ),
+            onPressed: () =>
+                showServerUrlDialog(context, onSaved: _loadContext),
+          ),
         ],
       ),
       body: SafeArea(
@@ -229,7 +244,7 @@ class _DetectionScreenState extends State<DetectionScreen> {
             ? const AppLoadingState(
                 title: 'Sedang menganalisis citra mikroskopis...',
                 subtitle:
-                    'Sistem sedang memproses segmentasi sel dan ekstraksi fitur. Mohon tunggu sebentar.',
+                    'Menjalankan pipeline P1 (K-Means CIE Lab + Morfologi) dan klasifikasi SVM.',
               )
             : SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
@@ -252,88 +267,129 @@ class _DetectionScreenState extends State<DetectionScreen> {
     );
   }
 
+  Widget _buildServerBanner() {
+    final url = _healthInfo?.baseUrl ?? ApiService.defaultBaseUrl;
+    return AppCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      onTap: () => showServerUrlDialog(context, onSaved: _loadContext),
+      child: Row(
+        children: [
+          Icon(
+            _serverOnline ? Icons.cloud_done_outlined : Icons.cloud_off_rounded,
+            size: 18,
+            color: _serverOnline ? AppColors.success : AppColors.textSecondary,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _serverOnline
+                      ? 'API P1 + SVM Terhubung (${_healthInfo?.nFeatures ?? 46} fitur)'
+                      : 'Server API Belum Terhubung (Mode Simulasi)',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.deepNavy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.small,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            'Atur',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.primaryBlue,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildUploadPickerView(bool isResearcher) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Upload area dalam Blue Tint (DESIGN.md 9.6)
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.xl,
-            vertical: AppSpacing.xxxl,
-          ),
-          decoration: BoxDecoration(
-            color: AppColors.blueTint,
+        _buildServerBanner(),
+        const SizedBox(height: AppSpacing.md),
+
+        // Upload area dalam Blue Tint (DESIGN.md 9.6) — dapat diketuk langsung untuk upload
+        Material(
+          color: AppColors.blueTint,
+          borderRadius: AppRadius.largeCardRadius,
+          child: InkWell(
+            onTap: _uploadImage,
             borderRadius: AppRadius.largeCardRadius,
-            border: Border.all(
-              color: AppColors.softBlue,
-              width: 1.4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+                vertical: AppSpacing.xxxl,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.largeCardRadius,
+                border: Border.all(
+                  color: AppColors.softBlue,
+                  width: 1.4,
+                ),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 74,
+                    height: 74,
+                    decoration: const BoxDecoration(
+                      color: AppColors.surface,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: const LucideIcon(
+                      LucideGlyph.uploadCloud,
+                      size: 34,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    'Upload Citra Sampel Darah',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.h3.copyWith(color: AppColors.deepNavy),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Pilih berkas citra sel apusan darah tipis (PNG/JPG) dari perangkat Anda. Citra akan dianalisis menggunakan model terbaik P1 + SVM.',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: 74,
-                height: 74,
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const LucideIcon(
-                  LucideGlyph.uploadCloud,
-                  size: 34,
-                  color: AppColors.primaryBlue,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Text(
-                'Unggah Citra Sampel Darah',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.h3.copyWith(color: AppColors.deepNavy),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Pilih foto apusan darah tipis dari galeri atau ambil langsung melalui kamera. Anda akan meninjau citra sebelum analisis dijalankan.',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
 
-        // Dua tombol aksi utama (ala CareSync Lab Tests & Reports)
         AppPrimaryButton(
-          label: 'Pilih dari Galeri',
-          icon: Icons.photo_library_outlined,
-          onPressed: () => _pickImage(ImageSource.gallery),
+          label: 'Upload Gambar',
+          icon: Icons.upload_file_outlined,
+          onPressed: _uploadImage,
         ),
-        const SizedBox(height: AppSpacing.md),
-        AppSecondaryButton(
-          label: 'Ambil dari Kamera',
-          icon: Icons.camera_alt_outlined,
-          onPressed: () => _pickImage(ImageSource.camera),
-        ),
-
-        if (isResearcher) ...[
-          const SizedBox(height: AppSpacing.md),
-          AppOutlinedButton(
-            label: 'Bandingkan 4 Metode (B0 / B1 / B2 / P1)',
-            icon: Icons.layers_outlined,
-            textColor: AppColors.primaryBlue,
-            borderColor: AppColors.softBlue,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const CompareScreen()),
-            ),
-          ),
-        ],
 
         const SizedBox(height: AppSpacing.sectionGap),
 
-        // Preset sampel simulasi untuk kemudahan demo/pengujian
+        // Preset sampel simulasi untuk kemudahan demo/pengujian tanpa foto
         AppCard(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -448,8 +504,8 @@ class _DetectionScreenState extends State<DetectionScreen> {
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: _clearSelection,
-                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    onPressed: _uploadImage,
+                    icon: const Icon(Icons.upload_file_outlined, size: 17),
                     label: const Text('Ganti Gambar'),
                   ),
                 ],
@@ -584,110 +640,85 @@ class _DetectionScreenState extends State<DetectionScreen> {
             ),
           ),
 
-        // 3. Pengaturan Model khusus Peneliti
-        if (isResearcher) ...[
-          const SizedBox(height: AppSpacing.lg),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Parameter Analisis (Peneliti)',
+        // 3. Info Pipeline Aktif (Model Tunggal Terbaik P1 + SVM)
+        const SizedBox(height: AppSpacing.lg),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Model Aktif (Terbaik)',
                       style: AppTextStyles.bodySemiBold.copyWith(
                         color: AppColors.deepNavy,
                       ),
                     ),
-                    AppStatusBadge(
-                      label: _serverOnline ? 'Server Online' : 'Mode Simulasi',
-                      color: _serverOnline
-                          ? AppColors.success
-                          : AppColors.info,
-                      backgroundColor: _serverOnline
-                          ? AppColors.successTint
-                          : AppColors.infoTint,
-                      icon: _serverOnline
-                          ? Icons.cloud_done_outlined
-                          : Icons.science_outlined,
+                  ),
+                  AppStatusBadge(
+                    label: _serverOnline ? 'Server Online' : 'Mode Simulasi',
+                    color: _serverOnline ? AppColors.success : AppColors.info,
+                    backgroundColor: _serverOnline
+                        ? AppColors.successTint
+                        : AppColors.infoTint,
+                    icon: _serverOnline
+                        ? Icons.cloud_done_outlined
+                        : Icons.science_outlined,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.blueTint,
+                  borderRadius: AppRadius.inputRadius,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'P1 K-Means (CIE L*a*b* + Morfologi) + SVM Linear (C=10)',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.deepNavy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Pipeline tetap: Resize 128x128 + CLAHE, segmentasi P1, ekstraksi ${_healthInfo?.nFeatures ?? 46} fitur handcrafted, klasifikasi SVM.',
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Text('Metode Segmentasi', style: AppTextStyles.caption),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: SegmentationMethod.values.map((m) {
-                    final sel = _method == m;
-                    return ChoiceChip(
-                      label: Text(m.shortLabel),
-                      selected: sel,
-                      selectedColor: AppColors.primaryBlue,
-                      backgroundColor: AppColors.blueTint,
-                      labelStyle: AppTextStyles.caption.copyWith(
-                        color: sel ? AppColors.surface : AppColors.deepNavy,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      side: BorderSide.none,
-                      onSelected: (_) => setState(() => _method = m),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text('Model Klasifier', style: AppTextStyles.caption),
+              ),
+              if (isResearcher || !_serverOnline) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Row(
-                  children: ClassifierType.values.map((c) {
-                    final sel = _classifier == c;
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          right: c == ClassifierType.values.last
-                              ? 0
-                              : AppSpacing.sm,
-                        ),
-                        child: InkWell(
-                          onTap: () => setState(() => _classifier = c),
-                          borderRadius: AppRadius.inputRadius,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 10,
-                              horizontal: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: sel
-                                  ? AppColors.blueTint
-                                  : AppColors.background,
-                              borderRadius: AppRadius.inputRadius,
-                              border: Border.all(
-                                color: sel
-                                    ? AppColors.primaryBlue
-                                    : AppColors.border,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              c.label,
-                              style: AppTextStyles.caption.copyWith(
-                                color: sel
-                                    ? AppColors.primaryBlue
-                                    : AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Endpoint: ${_healthInfo?.baseUrl ?? ApiService.defaultBaseUrl}/predict',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.small,
                       ),
-                    );
-                  }).toList(),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          showServerUrlDialog(context, onSaved: _loadContext),
+                      child: const Text('Ubah Server'),
+                    ),
+                  ],
                 ),
               ],
-            ),
+            ],
           ),
-        ],
+        ),
 
         const SizedBox(height: AppSpacing.xl),
 
@@ -699,8 +730,14 @@ class _DetectionScreenState extends State<DetectionScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         AppOutlinedButton(
-          label: 'Pilih Gambar Lain',
+          label: 'Upload Gambar Lain',
+          icon: Icons.upload_file_outlined,
+          onPressed: _uploadImage,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        TextButton(
           onPressed: _clearSelection,
+          child: const Text('Batal'),
         ),
       ],
     );
