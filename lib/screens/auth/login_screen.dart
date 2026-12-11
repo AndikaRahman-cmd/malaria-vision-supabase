@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_config.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
 import '../../shared/components/app_components.dart';
-import '../../shared/widgets/app_icons.dart';
 import 'auth_layout.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
-/// Halaman Login bergaya modern clinical (referensi CareSync + DESIGN.md 9.3).
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -52,9 +52,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _quickDemoSignIn(String email, String password) async {
-    _emailCtrl.text = email;
-    _passCtrl.text = password;
+  Future<void> _demoSignIn() async {
+    _emailCtrl.text = AppConfig.demoEmail;
+    _passCtrl.text = AppConfig.demoPassword;
     await _submit();
   }
 
@@ -76,16 +76,54 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: AppSpacing.sm),
-                    // Ilustrasi medis ala layar Log in CareSync
-                    const Center(
-                      child: ClinicalIllustration(
-                        type: ClinicalArtType.doctorLogin,
-                        width: 200,
-                        height: 148,
+                    const SizedBox(height: AppSpacing.md),
+                    Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 88,
+                            height: 88,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: AppColors.border,
+                                width: 1,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primaryBlue.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.asset(
+                              AppConstants.appIconAsset,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            AppConstants.appName,
+                            style: AppTextStyles.h2.copyWith(
+                              color: AppColors.deepNavy,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            AppConstants.appTagline,
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.primaryBlue,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.lg),
+                    const SizedBox(height: AppSpacing.xl),
                     Text(
                       'Masuk',
                       textAlign: TextAlign.center,
@@ -93,15 +131,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: AppColors.primaryBlue,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Masuk ke akun CytoMal untuk mulai deteksi dan menyimpan riwayat pemeriksaan.',
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.body.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
 
                     if (_errorMessage != null) ...[
                       Container(
@@ -137,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     AppInputField(
                       label: 'Alamat Email',
-                      hint: 'Masukkan alamat email Anda',
+                      hint: 'peneliti@institusi.ac.id',
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
@@ -189,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
 
                     if (AppConfig.useDummyData) ...[
-                      const SizedBox(height: AppSpacing.xxl),
+                      const SizedBox(height: AppSpacing.xl),
                       Row(
                         children: [
                           const Expanded(child: Divider(color: AppColors.border)),
@@ -198,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               horizontal: AppSpacing.md,
                             ),
                             child: Text(
-                              'atau coba akun demo',
+                              'atau mode demo',
                               style: AppTextStyles.caption,
                             ),
                           ),
@@ -206,34 +235,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       const SizedBox(height: AppSpacing.lg),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _DemoRoleButton(
-                              title: 'Masyarakat',
-                              icon: Icons.person_outline_rounded,
-                              onTap: _loading
-                                  ? null
-                                  : () => _quickDemoSignIn(
-                                      AppConfig.demoPublicEmail,
-                                      AppConfig.demoPublicPassword,
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: _DemoRoleButton(
-                              title: 'Peneliti',
-                              icon: Icons.biotech_outlined,
-                              onTap: _loading
-                                  ? null
-                                  : () => _quickDemoSignIn(
-                                      AppConfig.demoResearcherEmail,
-                                      AppConfig.demoResearcherPassword,
-                                    ),
-                            ),
-                          ),
-                        ],
+                      AppSecondaryButton(
+                        label: 'Masuk dengan Akun Demo Peneliti',
+                        icon: Icons.biotech_outlined,
+                        onPressed: _loading ? null : _demoSignIn,
                       ),
                     ],
 
@@ -268,55 +273,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DemoRoleButton extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  const _DemoRoleButton({
-    required this.title,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      borderRadius: AppRadius.buttonRadius,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.buttonRadius,
-        child: Container(
-          height: 48,
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.buttonRadius,
-            border: Border.all(color: AppColors.border),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18, color: AppColors.primaryBlue),
-              const SizedBox(width: AppSpacing.sm),
-              Flexible(
-                child: Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.label.copyWith(
-                    color: AppColors.deepNavy,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ),

@@ -19,7 +19,6 @@ class _OnboardingSlide {
   });
 }
 
-/// Layar Onboarding 3 langkah sesuai DESIGN.md 9.2.
 class OnboardingScreen extends StatefulWidget {
   final Widget next;
   const OnboardingScreen({super.key, required this.next});
@@ -35,24 +34,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   static const _slides = [
     _OnboardingSlide(
       art: ClinicalArtType.microscopeScan,
-      badge: 'Skrining AI Cepat',
-      title: 'Deteksi Malaria dari Citra Mikroskopis',
+      badge: 'Analisis AI',
+      title: 'Analisis Citra Malaria Berbasis AI',
       description:
-          'CytoMal membantu menganalisis citra sel darah merah untuk mengenali indikasi parasit malaria secara terstruktur bagi masyarakat umum dan peneliti.',
+          'CytoMal membantu peneliti menganalisis citra mikroskopis sel darah merah dengan model AI terlatih secara cepat dan terstruktur.',
     ),
     _OnboardingSlide(
       art: ClinicalArtType.cellAnalysis,
-      badge: 'Alur Terverifikasi',
-      title: 'Unggah, Periksa Kualitas, lalu Konfirmasi',
+      badge: 'Unggah & Verifikasi',
+      title: 'Unggah Citra Mikroskopis Terkendali',
       description:
-          'Upload berkas citra mikroskopis (PNG/JPG), tinjau pratinjau serta kualitas citra, lalu jalankan analisis AI hanya setelah Anda mengonfirmasinya.',
+          'Unggah gambar dari galeri atau kamera, periksa kualitas citra terlebih dahulu, lalu konfirmasi sebelum menjalankan analisis.',
     ),
     _OnboardingSlide(
-      art: ClinicalArtType.medicalShield,
-      badge: 'Keterbatasan AI',
-      title: 'Pendamping Skrining, Bukan Diagnosis Medis',
+      art: ClinicalArtType.labReport,
+      badge: 'Dokumentasi Riset',
+      title: 'Dokumentasi & Ekspor Hasil Penelitian',
       description:
-          'Hasil prediksi AI bersifat pendukung informasi awal dan tidak menggantikan pemeriksaan dokter maupun uji laboratorium klinis resmi.',
+          'Catat pengamatan ilmiah, tinjau parameter teknis, dan ekspor laporan. Hasil AI bersifat pendukung riset, bukan diagnosis medis definitif.',
     ),
   ];
 
@@ -114,8 +113,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       children: [
                         ClinicalIllustration(
                           type: s.art,
-                          width: 220,
-                          height: 175,
+                          width: 210,
+                          height: 165,
                         ),
                         const SizedBox(height: AppSpacing.xxl),
                         AppStatusBadge.info(s.badge),

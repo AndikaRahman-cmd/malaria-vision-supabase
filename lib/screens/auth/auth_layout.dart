@@ -1,4 +1,3 @@
-/// Validator standar untuk form autentikasi CytoMal.
 String? validateName(String? v) {
   final s = (v ?? '').trim();
   if (s.isEmpty) return 'Nama lengkap wajib diisi.';

@@ -10,17 +10,11 @@ import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
 import 'research_note_form_screen.dart';
 
-/// Halaman Detail Riwayat Deteksi (DESIGN.md 9.7, 9.8, 10).
-/// Hasil prediksi & skor keyakinan bersifat read-only agar tidak dimanipulasi manual.
+
 class ScanDetailScreen extends StatefulWidget {
   final ScanRecord record;
-  final bool isResearcher;
 
-  const ScanDetailScreen({
-    super.key,
-    required this.record,
-    required this.isResearcher,
-  });
+  const ScanDetailScreen({super.key, required this.record});
 
   @override
   State<ScanDetailScreen> createState() => _ScanDetailScreenState();
@@ -43,7 +37,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ubah Catatan Sampel', style: AppTextStyles.h4),
+        title: const Text('Ubah Catatan Peneliti', style: AppTextStyles.h4),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -59,7 +53,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
               controller: notesCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: 'Catatan',
+                labelText: 'Catatan & Pengamatan',
                 hintText: 'Tambahkan catatan pengamatan...',
               ),
             ),
@@ -95,7 +89,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
       });
       showAppSnackBar(
         context,
-        'Catatan sampel berhasil diperbarui.',
+        'Catatan peneliti berhasil diperbarui.',
         isSuccess: true,
       );
     } catch (e) {
@@ -108,9 +102,9 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
   Future<void> _deleteRecord() async {
     final ok = await showAppConfirmationDialog(
       context,
-      title: 'Hapus Riwayat Ini?',
+      title: 'Hapus Rekaman Ini?',
       message:
-          'Riwayat pemeriksaan ini akan dihapus permanen dan tidak dapat dikembalikan.',
+          'Rekaman analisis ini akan dihapus permanen sesuai kebijakan retensi data.',
       confirmLabel: 'Hapus',
       isDestructive: true,
     );
@@ -118,11 +112,11 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     try {
       await ScanService.delete(_r);
       if (!mounted) return;
-      showAppSnackBar(context, 'Riwayat berhasil dihapus.', isSuccess: true);
+      showAppSnackBar(context, 'Rekaman berhasil dihapus.', isSuccess: true);
       Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        showAppSnackBar(context, 'Gagal menghapus riwayat: $e', isError: true);
+        showAppSnackBar(context, 'Gagal menghapus rekaman: $e', isError: true);
       }
     }
   }
@@ -141,6 +135,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
       'features': _r.features,
       'timing': _r.timing,
       'created_at': _r.createdAt.toIso8601String(),
+      'disclaimer': AppConstants.aiDisclaimerShort,
     };
     await Clipboard.setData(
       ClipboardData(text: const JsonEncoder.withIndent('  ').convert(data)),
@@ -148,7 +143,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     if (mounted) {
       showAppSnackBar(
         context,
-        'Data detail hasil (JSON) disalin ke papan klip.',
+        'Data detail rekaman (JSON) disalin ke papan klip.',
         isSuccess: true,
       );
     }
@@ -161,7 +156,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Detail Pemeriksaan'),
+        title: const Text('Detail Rekaman Riset'),
         leading: IconButton(
           tooltip: 'Kembali',
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
@@ -169,18 +164,17 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Ubah catatan',
+            tooltip: 'Ubah catatan peneliti',
             icon: const Icon(Icons.edit_note_outlined, size: 22),
             onPressed: _editNotes,
           ),
-          if (widget.isResearcher)
-            IconButton(
-              tooltip: 'Ekspor JSON',
-              icon: const Icon(Icons.ios_share_rounded, size: 20),
-              onPressed: _exportJson,
-            ),
           IconButton(
-            tooltip: 'Hapus riwayat',
+            tooltip: 'Ekspor JSON',
+            icon: const Icon(Icons.download_outlined, size: 21),
+            onPressed: _exportJson,
+          ),
+          IconButton(
+            tooltip: 'Hapus rekaman',
             icon: const Icon(
               Icons.delete_outline_rounded,
               size: 21,
@@ -201,7 +195,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Gambar asli vs Mask AI (berlabel jelas sesuai DESIGN.md 14)
+         
               AppCard(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Column(
@@ -217,7 +211,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        if (widget.isResearcher && hasMask)
+                        if (hasMask)
                           TextButton(
                             onPressed: () =>
                                 setState(() => _showMask = !_showMask),
@@ -241,19 +235,15 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              // Ringkasan Prediksi
+           
               AppCard(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _r.isParasitized
-                        ? AppStatusBadge.parasitized(
-                            technical: widget.isResearcher,
-                          )
-                        : AppStatusBadge.uninfected(
-                            technical: widget.isResearcher,
-                          ),
+                        ? AppStatusBadge.parasitized(technical: true)
+                        : AppStatusBadge.uninfected(technical: true),
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       _r.sampleCode ?? 'Sampel Pemeriksaan',
@@ -280,7 +270,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                'Tingkat Keyakinan Model',
+                                'Skor Keyakinan Model',
                                 style: AppTextStyles.label.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -295,7 +285,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Bukan probabilitas diagnosis medis. Konfirmasi selalu melalui tenaga kesehatan.',
+                            'Skor keyakinan model bukan probabilitas infeksi dan tidak menggantikan diagnosis medis.',
                             style: AppTextStyles.small,
                           ),
                         ],
@@ -303,7 +293,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _KeyValueRow(
-                      label: 'Model / Metode',
+                      label: 'Versi Model / Metode',
                       value:
                           '${_r.method.toUpperCase()} • ${_r.classifier.toUpperCase()}',
                     ),
@@ -311,77 +301,76 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                     _KeyValueRow(
                       label: 'Status Model',
                       value: _r.isProductionModel
-                          ? 'Model Produksi (P1 + SVM)'
+                          ? 'Model Produksi (.pkl)'
                           : 'Simulasi / Heuristik',
                     ),
-                    if (_r.notes != null && _r.notes!.isNotEmpty) ...[
-                      const Divider(height: 24, color: AppColors.border),
-                      Text(
-                        'Catatan',
-                        style: AppTextStyles.caption.copyWith(
-                          fontWeight: FontWeight.w600,
+                    const Divider(height: 24, color: AppColors.border),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Catatan Peneliti',
+                          style: AppTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.deepNavy,
+                          ),
                         ),
+                        TextButton(
+                          onPressed: _editNotes,
+                          child: const Text('Ubah Catatan'),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      (_r.notes != null && _r.notes!.isNotEmpty)
+                          ? _r.notes!
+                          : 'Belum ada catatan penelitian untuk sampel ini.',
+                      style: AppTextStyles.body.copyWith(
+                        color: (_r.notes != null && _r.notes!.isNotEmpty)
+                            ? AppColors.textPrimary
+                            : AppColors.textMuted,
                       ),
-                      const SizedBox(height: 4),
-                      Text(_r.notes!, style: AppTextStyles.body),
-                    ],
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              // Konten spesifik peran
-              if (!widget.isResearcher) ...[
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Anjuran Tindak Lanjut',
-                        style: AppTextStyles.bodySemiBold.copyWith(
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        AppConstants.aiDisclaimerFull,
-                        style: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary,
-                          height: 1.55,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ] else ...[
-                if (_r.features.isNotEmpty) ...[
-                  _buildFeaturesCard(),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                AppSecondaryButton(
-                  label: 'Buat Catatan Riset dari Hasil Ini',
-                  icon: Icons.note_add_outlined,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ResearchNoteFormScreen(
-                        initialScanId: _r.id,
-                        initialSampleCode: _r.sampleCode,
-                      ),
-                    ),
-                  ),
-                ),
+              if (_r.features.isNotEmpty) ...[
+                _buildFeaturesCard(),
                 const SizedBox(height: AppSpacing.lg),
-                AppCard(
-                  color: AppColors.infoTint,
-                  borderColor: AppColors.softBlue.withValues(alpha: 0.45),
-                  child: Text(
-                    AppConstants.aiDisclaimerShort,
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.deepNavy,
+              ],
+
+              AppSecondaryButton(
+                label: 'Buat Catatan Riset dari Rekaman Ini',
+                icon: Icons.note_add_outlined,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ResearchNoteFormScreen(
+                      initialScanId: _r.id,
+                      initialSampleCode: _r.sampleCode,
                     ),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppOutlinedButton(
+                label: 'Ekspor Laporan (JSON)',
+                icon: Icons.download_outlined,
+                onPressed: _exportJson,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              AppCard(
+                color: AppColors.infoTint,
+                borderColor: AppColors.softBlue.withValues(alpha: 0.45),
+                child: Text(
+                  AppConstants.aiDisclaimerShort,
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.deepNavy,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -400,7 +389,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Parameter Teknis Hasil Ekstraksi',
+            'Informasi Teknis Ekstraksi Fitur',
             style: AppTextStyles.bodySemiBold.copyWith(
               color: AppColors.deepNavy,
             ),

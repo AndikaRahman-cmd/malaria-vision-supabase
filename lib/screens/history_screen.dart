@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/scan_record.dart';
-import '../services/auth_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
 import 'scan_detail_screen.dart';
 
 enum _HistoryFilter { all, parasitized, uninfected }
 
-/// Halaman Riwayat Deteksi sesuai DESIGN.md 9.8.
 class HistoryScreen extends StatefulWidget {
   final VoidCallback? onStartDetection;
   const HistoryScreen({super.key, this.onStartDetection});
@@ -22,7 +20,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
   final _searchCtrl = TextEditingController();
   _HistoryFilter _filter = _HistoryFilter.all;
   List<ScanRecord> _items = [];
-  UserProfile? _profile;
   bool _loading = true;
   String? _error;
 
@@ -31,27 +28,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.initState();
     _load();
     ScanService.revision.addListener(_load);
-    AuthService.profileRevision.addListener(_load);
   }
 
   @override
   void dispose() {
     ScanService.revision.removeListener(_load);
-    AuthService.profileRevision.removeListener(_load);
     _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait<dynamic>([
-        ScanService.fetchHistory(),
-        AuthService.fetchProfile(),
-      ]);
+      final list = await ScanService.fetchHistory();
       if (!mounted) return;
       setState(() {
-        _items = results[0] as List<ScanRecord>;
-        _profile = results[1] as UserProfile?;
+        _items = list;
         _loading = false;
         _error = null;
       });
@@ -84,9 +75,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Future<bool> _confirmAndDelete(ScanRecord r) async {
     final ok = await showAppConfirmationDialog(
       context,
-      title: 'Hapus Riwayat Deteksi?',
+      title: 'Hapus Rekaman Deteksi?',
       message:
-          'Data pemeriksaan ${r.sampleCode ?? 'ini'} akan dihapus secara permanen dari riwayat Anda.',
+          'Rekaman analisis ${r.sampleCode ?? 'ini'} akan dihapus secara permanen dari riwayat Anda.',
       confirmLabel: 'Hapus',
       isDestructive: true,
     );
@@ -96,7 +87,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (mounted) {
         showAppSnackBar(
           context,
-          'Riwayat deteksi berhasil dihapus.',
+          'Rekaman deteksi berhasil dihapus.',
           isSuccess: true,
         );
       }
@@ -111,7 +102,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isResearcher = _profile?.isResearcher ?? false;
     final list = _visible;
 
     return Scaffold(
@@ -140,12 +130,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     AppSpacing.xxxl,
                   ),
                   children: [
-                    // Search bar
                     TextField(
                       controller: _searchCtrl,
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        hintText: 'Cari kode sampel atau catatan...',
+                        hintText: 'Cari kode sampel, metode, atau catatan...',
                         prefixIcon: const Icon(
                           Icons.search_rounded,
                           size: 20,
@@ -177,7 +166,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ),
                     const SizedBox(height: AppSpacing.md),
 
-                    // Filter chips
                     Row(
                       children: [
                         _FilterPill(
@@ -188,7 +176,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         _FilterPill(
-                          label: 'Terindikasi',
+                          label: 'Parasitized',
                           selected: _filter == _HistoryFilter.parasitized,
                           onTap: () => setState(
                             () => _filter = _HistoryFilter.parasitized,
@@ -196,7 +184,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         _FilterPill(
-                          label: 'Tidak Terdeteksi',
+                          label: 'Uninfected',
                           selected: _filter == _HistoryFilter.uninfected,
                           onTap: () => setState(
                             () => _filter = _HistoryFilter.uninfected,
@@ -210,10 +198,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       AppEmptyState(
                         icon: Icons.history_rounded,
                         title: _items.isEmpty
-                            ? 'Belum Ada Riwayat Deteksi'
-                            : 'Tidak Ada Hasil yang Cocok',
+                            ? 'Belum Ada Rekaman Deteksi'
+                            : 'Tidak Ada Rekaman yang Cocok',
                         subtitle: _items.isEmpty
-                            ? 'Hasil analisis citra mikroskopis yang Anda simpan akan muncul di sini.'
+                            ? 'Unggah citra mikroskopis untuk memulai analisis pertama Anda.'
                             : 'Coba ubah filter atau kata kunci pencarian Anda.',
                         actionLabel: _items.isEmpty
                             ? 'Mulai Deteksi'
@@ -248,10 +236,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             child: AppCard(
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => ScanDetailScreen(
-                                    record: r,
-                                    isResearcher: isResearcher,
-                                  ),
+                                  builder: (_) => ScanDetailScreen(record: r),
                                 ),
                               ),
                               padding: const EdgeInsets.all(AppSpacing.md + 2),
@@ -300,16 +285,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                         const SizedBox(height: 5),
                                         r.isParasitized
                                             ? AppStatusBadge.parasitized(
-                                                technical: isResearcher,
+                                                technical: true,
                                               )
                                             : AppStatusBadge.uninfected(
-                                                technical: isResearcher,
+                                                technical: true,
                                               ),
                                         const SizedBox(height: 6),
                                         Text(
-                                          isResearcher
-                                              ? '${r.method.toUpperCase()} • ${r.classifier.toUpperCase()} • ${formatDateTime(r.createdAt)}'
-                                              : formatDateTime(r.createdAt),
+                                          '${r.method.toUpperCase()} • ${r.classifier.toUpperCase()} • ${formatDateTime(r.createdAt)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: AppTextStyles.small,

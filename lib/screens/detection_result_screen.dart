@@ -8,20 +8,19 @@ import '../core/theme/app_theme.dart';
 import '../models/scan_record.dart';
 import '../models/segmentation_result.dart';
 import '../services/dummy_store.dart';
+import '../services/image_quality_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
 import '../widgets/feature_breakdown_card.dart';
 import '../widgets/mask_split_inspector.dart';
 import 'research_note_form_screen.dart';
 
-/// Halaman Hasil Deteksi AI sesuai DESIGN.md 9.7.
-/// Membedakan penyajian untuk Masyarakat Umum (bahasa sederhana) dan Peneliti (detail teknis).
 class DetectionResultScreen extends StatefulWidget {
   final SegmentationAnalysisResult analysis;
   final Uint8List? imageBytes;
   final Uint8List? maskBytes;
-  final Uint8List? contourOverlayBytes;
-  final bool isResearcher;
+  final ImageQualityReport? qualityReport;
+  final String? fileName;
   final bool isSimulation;
   final DateTime analyzedAt;
 
@@ -30,8 +29,8 @@ class DetectionResultScreen extends StatefulWidget {
     required this.analysis,
     this.imageBytes,
     this.maskBytes,
-    this.contourOverlayBytes,
-    required this.isResearcher,
+    this.qualityReport,
+    this.fileName,
     required this.isSimulation,
     required this.analyzedAt,
   });
@@ -43,6 +42,7 @@ class DetectionResultScreen extends StatefulWidget {
 class _DetectionResultScreenState extends State<DetectionResultScreen> {
   final _codeCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _tagCtrl = TextEditingController();
   bool _saving = false;
   ScanRecord? _savedRecord;
 
@@ -58,6 +58,7 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
   void dispose() {
     _codeCtrl.dispose();
     _notesCtrl.dispose();
+    _tagCtrl.dispose();
     super.dispose();
   }
 
@@ -68,6 +69,10 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
       final resp =
           widget.analysis.rawResponse ??
           DummyStore.responseFromAnalysis(widget.analysis);
+      final combinedNotes = [
+        if (_tagCtrl.text.trim().isNotEmpty) '[${_tagCtrl.text.trim()}]',
+        if (_notesCtrl.text.trim().isNotEmpty) _notesCtrl.text.trim(),
+      ].join(' ');
       final rec = await ScanService.save(
         imageBytes: widget.imageBytes ?? Uint8List(0),
         maskBytes: widget.maskBytes,
@@ -75,13 +80,13 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
         method: widget.analysis.method.code,
         classifier: widget.analysis.classifier.code,
         sampleCode: _codeCtrl.text,
-        notes: _notesCtrl.text,
+        notes: combinedNotes,
       );
       if (!mounted) return;
       setState(() => _savedRecord = rec);
       showAppSnackBar(
         context,
-        'Hasil analisis berhasil disimpan ke Riwayat.',
+        'Rekaman hasil analisis disimpan ke Riwayat.',
         isSuccess: true,
       );
     } catch (e) {
@@ -98,41 +103,44 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
       'app': AppConstants.appName,
       'analyzed_at': widget.analyzedAt.toIso8601String(),
       'sample_code': _codeCtrl.text.trim(),
-      'pipeline': 'P1 + SVM',
+      'tag': _tagCtrl.text.trim(),
+      'notes': _notesCtrl.text.trim(),
       'prediction': widget.analysis.predictedClass.isInfected
           ? 'Parasitized'
           : 'Uninfected',
       'confidence_score': widget.analysis.confidence,
-      if (widget.analysis.decisionScore != null)
-        'decision_score': widget.analysis.decisionScore,
-      if (widget.analysis.confidenceLevel != null)
-        'confidence_level': widget.analysis.confidenceLevel,
       'method': widget.analysis.method.fullTitle,
       'classifier': widget.analysis.classifier.label,
       'mode': widget.isSimulation
           ? 'Simulasi'
           : (widget.analysis.isProductionModel
-                ? 'Model Produksi (malaria_p1_svm.joblib)'
+                ? 'Model Produksi'
                 : 'Heuristik Backend'),
+      'image_metadata': widget.qualityReport != null
+          ? {
+              'file_name': widget.fileName,
+              'resolution': widget.qualityReport!.resolutionText,
+              'size': widget.qualityReport!.sizeText,
+              'format': widget.qualityReport!.formatLabel,
+            }
+          : null,
       'disclaimer': AppConstants.aiDisclaimerShort,
-      'features':
-          widget.analysis.rawResponse?['features'] ??
-          {
-            'shape': {
-              'area': widget.analysis.shape.area,
-              'perimeter': widget.analysis.shape.perimeter,
-              'circularity': widget.analysis.shape.circularity,
-              'area_ratio': widget.analysis.shape.areaRatio,
-            },
-            'color_texture': {
-              'mean_l': widget.analysis.colorTexture.meanL,
-              'std_l': widget.analysis.colorTexture.stdL,
-              'mean_a': widget.analysis.colorTexture.meanA,
-              'glcm_contrast': widget.analysis.colorTexture.glcmContrast,
-              'glcm_homogeneity': widget.analysis.colorTexture.glcmHomogeneity,
-              'lbp_energy': widget.analysis.colorTexture.lbpEnergy,
-            },
-          },
+      'features': {
+        'shape': {
+          'area': widget.analysis.shape.area,
+          'perimeter': widget.analysis.shape.perimeter,
+          'circularity': widget.analysis.shape.circularity,
+          'area_ratio': widget.analysis.shape.areaRatio,
+        },
+        'color_texture': {
+          'mean_l': widget.analysis.colorTexture.meanL,
+          'std_l': widget.analysis.colorTexture.stdL,
+          'mean_a': widget.analysis.colorTexture.meanA,
+          'glcm_contrast': widget.analysis.colorTexture.glcmContrast,
+          'glcm_homogeneity': widget.analysis.colorTexture.glcmHomogeneity,
+          'lbp_energy': widget.analysis.colorTexture.lbpEnergy,
+        },
+      },
     };
     await Clipboard.setData(
       ClipboardData(text: const JsonEncoder.withIndent('  ').convert(payload)),
@@ -140,7 +148,7 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
     if (mounted) {
       showAppSnackBar(
         context,
-        'Ringkasan data analisis (JSON) disalin ke papan klip.',
+        'Laporan hasil analisis (JSON) disalin ke papan klip.',
         isSuccess: true,
       );
     }
@@ -150,23 +158,23 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
   Widget build(BuildContext context) {
     final isInfected = widget.analysis.predictedClass.isInfected;
     final confidence = widget.analysis.confidence.toStringAsFixed(1);
+    final q = widget.qualityReport;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Hasil Analisis AI'),
+        title: const Text('Hasil Deteksi'),
         leading: IconButton(
           tooltip: 'Kembali',
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).pop(false),
         ),
         actions: [
-          if (widget.isResearcher)
-            IconButton(
-              tooltip: 'Ekspor ringkasan JSON',
-              icon: const Icon(Icons.ios_share_rounded, size: 20),
-              onPressed: _exportJson,
-            ),
+          IconButton(
+            tooltip: 'Ekspor hasil (JSON)',
+            icon: const Icon(Icons.download_outlined, size: 22),
+            onPressed: _exportJson,
+          ),
         ],
       ),
       body: SafeArea(
@@ -180,7 +188,6 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Label mode simulasi secara jujur jika bukan dari backend real
               if (widget.isSimulation) ...[
                 AppCard(
                   color: AppColors.warningTint,
@@ -196,7 +203,7 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'Mode Simulasi: Server AI belum terhubung, hasil ditampilkan sebagai contoh evaluasi pipeline.',
+                          'Mode Simulasi: Server backend belum terhubung, data ditampilkan sebagai contoh evaluasi pipeline.',
                           style: AppTextStyles.caption.copyWith(
                             color: AppColors.deepNavy,
                           ),
@@ -208,71 +215,38 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                 const SizedBox(height: AppSpacing.lg),
               ],
 
-              // 1. Citra yang dianalisis (Peneliti dapat melihat split Mask & Kontur P1 berlabel jelas)
-              if (widget.isResearcher)
-                MaskSplitInspector(
-                  analysis: widget.analysis,
-                  customImageBytes: widget.imageBytes,
-                  backendMaskBytes: widget.maskBytes,
-                  contourOverlayBytes: widget.contourOverlayBytes,
-                )
-              else
-                AppCard(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                        child: Text(
-                          'Citra Sampel yang Dianalisis',
-                          style: AppTextStyles.caption.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      RecordImage(
-                        bytes: widget.imageBytes,
-                        isParasitized: isInfected,
-                        width: double.infinity,
-                        height: 210,
-                        radius: AppRadius.button,
-                        fit: BoxFit.contain,
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // 2. Ringkasan Hasil Prediksi (tidak hanya mengandalkan warna!)
+              // A. MAIN RESULT (DESIGN.md 9.7)
               AppCard(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         isInfected
-                            ? AppStatusBadge.parasitized(
-                                technical: widget.isResearcher,
-                              )
-                            : AppStatusBadge.uninfected(
-                                technical: widget.isResearcher,
-                              ),
+                            ? AppStatusBadge.parasitized(technical: true)
+                            : AppStatusBadge.uninfected(technical: true),
+                        AppStatusBadge.info('Selesai'),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
-                      isInfected
-                          ? 'Terindikasi Pola Parasit Malaria'
-                          : 'Tidak Terdeteksi Indikasi Parasit',
-                      style: AppTextStyles.h3.copyWith(
+                      widget.analysis.predictedClass.label,
+                      style: AppTextStyles.h2.copyWith(
                         color: AppColors.deepNavy,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Confidence score dengan penjelasan jujur (DESIGN.md 9.7)
+                    const SizedBox(height: 2),
+                    Text(
+                      isInfected
+                          ? 'Terindikasi pola parasit malaria pada citra sel'
+                          : 'Tidak terdeteksi pola parasit pada citra sel',
+                      style: AppTextStyles.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
@@ -286,7 +260,7 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                'Tingkat Keyakinan Model',
+                                'Skor Keyakinan Model',
                                 style: AppTextStyles.label.copyWith(
                                   color: AppColors.deepNavy,
                                   fontWeight: FontWeight.w600,
@@ -316,19 +290,8 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
-                          if (widget.analysis.decisionScore != null) ...[
-                            Text(
-                              'Skor Margin SVM: ${widget.analysis.decisionScore! >= 0 ? '+' : ''}${widget.analysis.decisionScore!.toStringAsFixed(4)}'
-                              '${widget.analysis.confidenceLevel != null ? ' • Kategori: ${widget.analysis.confidenceLevel}' : ''}',
-                              style: AppTextStyles.small.copyWith(
-                                color: AppColors.deepNavy,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
                           Text(
-                            'Skor ini adalah tingkat keyakinan model terhadap klasifikasi citra, bukan probabilitas diagnosis medis.',
+                            'Skor keyakinan model tidak setara dengan probabilitas infeksi.',
                             style: AppTextStyles.small.copyWith(
                               color: AppColors.textSecondary,
                             ),
@@ -337,81 +300,86 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
-
                     _MetaRow(
                       label: 'Waktu Analisis',
                       value: formatDateTime(widget.analyzedAt),
-                    ),
-                    const SizedBox(height: 6),
-                    _MetaRow(
-                      label: 'Model AI',
-                      value:
-                          '${widget.analysis.method.shortLabel} • ${widget.analysis.classifier.label}',
-                    ),
-                    const SizedBox(height: 6),
-                    _MetaRow(
-                      label: 'Sumber Inferensi',
-                      value: widget.isSimulation
-                          ? 'Simulasi (Server Offline)'
-                          : 'API P1 + SVM (Terlatih)',
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              // 3. Penjelasan & Tindak Lanjut (Masyarakat Umum) vs Detail Teknis (Peneliti)
-              if (!widget.isResearcher) ...[
+              // B. IMAGE INFORMATION (DESIGN.md 9.7)
+              Text(
+                'Informasi Citra',
+                style: AppTextStyles.h4.copyWith(color: AppColors.deepNavy),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              MaskSplitInspector(
+                analysis: widget.analysis,
+                customImageBytes: widget.imageBytes,
+                backendMaskBytes: widget.maskBytes,
+              ),
+              if (q != null) ...[
+                const SizedBox(height: AppSpacing.sm),
                 AppCard(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  padding: const EdgeInsets.all(AppSpacing.md),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Penjelasan Hasil',
-                        style: AppTextStyles.bodySemiBold.copyWith(
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        isInfected
-                            ? 'Model AI menemukan pola visual pada citra sel darah yang menyerupai indikasi parasit malaria. Pemeriksaan konfirmasi oleh tenaga kesehatan sangat dianjurkan.'
-                            : 'Model AI tidak menemukan pola parasit malaria yang dominan pada citra yang diunggah. Namun, hasil ini belum dapat memastikan seseorang bebas dari malaria.',
-                        style: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary,
-                          height: 1.55,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Text(
-                        'Rekomendasi Tindak Lanjut',
-                        style: AppTextStyles.bodySemiBold.copyWith(
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      const _StepBullet(
-                        text:
-                            'Kunjungi dokter, puskesmas, atau laboratorium klinis untuk pemeriksaan konfirmasi resmi.',
-                      ),
-                      const _StepBullet(
-                        text:
-                            'Bawa riwayat gejala (demam, menggigil, sakit kepala) serta riwayat perjalanan bila ada.',
-                      ),
-                      const _StepBullet(
-                        text:
-                            'Jangan memulai atau menghentikan pengobatan malaria tanpa anjuran dokter.',
+                      if (widget.fileName != null)
+                        _MetaRow(label: 'Berkas', value: widget.fileName!),
+                      const SizedBox(height: 4),
+                      _MetaRow(label: 'Resolusi', value: q.resolutionText),
+                      const SizedBox(height: 4),
+                      _MetaRow(
+                        label: 'Format & Ukuran',
+                        value: '${q.formatLabel} • ${q.sizeText}',
                       ),
                     ],
                   ),
                 ),
-              ] else ...[
-                FeatureBreakdownCard(analysis: widget.analysis),
               ],
-              const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.sectionGap),
 
-              // 4. Peringatan Medis Wajib (DESIGN.md 9.7)
+              // C. TECHNICAL ANALYSIS (DESIGN.md 9.7)
+              Text(
+                'Analisis Teknis',
+                style: AppTextStyles.h4.copyWith(color: AppColors.deepNavy),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  children: [
+                    _MetaRow(
+                      label: 'Versi Model',
+                      value:
+                          '${widget.analysis.method.fullTitle} • ${widget.analysis.classifier.label}',
+                    ),
+                    const SizedBox(height: 6),
+                    _MetaRow(
+                      label: 'Status Masker',
+                      value: widget.analysis.maskStatus.isNotEmpty
+                          ? widget.analysis.maskStatus
+                          : '-',
+                    ),
+                    const SizedBox(height: 6),
+                    _MetaRow(
+                      label: 'Mode Model',
+                      value: widget.isSimulation
+                          ? 'Simulasi'
+                          : (widget.analysis.isProductionModel
+                                ? 'Model Produksi (.pkl)'
+                                : 'Heuristik Backend'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              FeatureBreakdownCard(analysis: widget.analysis),
+              const SizedBox(height: AppSpacing.sectionGap),
+
+              // Responsible AI Disclaimer (DESIGN.md 9.7 & 14)
               AppCard(
                 color: AppColors.infoTint,
                 borderColor: AppColors.softBlue.withValues(alpha: 0.5),
@@ -419,94 +387,106 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(
-                      Icons.health_and_safety_outlined,
-                      size: 22,
+                      Icons.info_outline_rounded,
+                      size: 20,
                       color: AppColors.primaryBlue,
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Penting: Bukan Diagnosis Medis',
-                            style: AppTextStyles.label.copyWith(
-                              color: AppColors.deepNavy,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            AppConstants.aiDisclaimerFull,
-                            style: AppTextStyles.caption.copyWith(
-                              color: AppColors.deepNavy,
-                              height: 1.45,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        AppConstants.aiDisclaimerFull,
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.deepNavy,
+                          height: 1.45,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.sectionGap),
 
-              // 5. Simpan ke Riwayat
+              // D. RESEARCH DOCUMENTATION (DESIGN.md 9.7)
+              Text(
+                'Dokumentasi Penelitian',
+                style: AppTextStyles.h4.copyWith(color: AppColors.deepNavy),
+              ),
+              const SizedBox(height: AppSpacing.sm),
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Simpan ke Riwayat Pemeriksaan',
-                      style: AppTextStyles.bodySemiBold.copyWith(
-                        color: AppColors.deepNavy,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
                     AppInputField(
-                      label: 'Kode / Label Sampel (Opsional)',
+                      label: 'Kode Sampel',
                       hint: 'Contoh: SLD-MAL-4032',
                       controller: _codeCtrl,
                       readOnly: _savedRecord != null,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     AppInputField(
-                      label: 'Catatan Tambahan (Opsional)',
-                      hint: 'Tulis catatan kondisi sampel atau keterangan singkat',
-                      controller: _notesCtrl,
-                      maxLines: 2,
+                      label: 'Tag / Kategori (Opsional)',
+                      hint: 'Contoh: Fase Ring, Giemsa 100x',
+                      controller: _tagCtrl,
                       readOnly: _savedRecord != null,
                     ),
-                    const SizedBox(height: AppSpacing.lg),
-                    AppPrimaryButton(
-                      label: _savedRecord != null
-                          ? 'Tersimpan di Riwayat'
-                          : 'Simpan ke Riwayat',
-                      icon: _savedRecord != null
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.bookmark_add_outlined,
-                      loading: _saving,
-                      onPressed: _savedRecord != null ? null : _saveToHistory,
+                    const SizedBox(height: AppSpacing.md),
+                    AppInputField(
+                      label: 'Catatan & Pengamatan Peneliti',
+                      hint: 'Tulis pengamatan morfologi sel atau catatan riset...',
+                      controller: _notesCtrl,
+                      maxLines: 3,
+                      readOnly: _savedRecord != null,
                     ),
-                    if (widget.isResearcher) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      AppSecondaryButton(
-                        label: 'Tautkan ke Catatan Penelitian',
-                        icon: Icons.note_add_outlined,
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ResearchNoteFormScreen(
-                                initialScanId: _savedRecord?.id,
-                                initialSampleCode: _codeCtrl.text.trim(),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
                   ],
                 ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              // E. ACTIONS (DESIGN.md 9.7)
+              AppPrimaryButton(
+                label: _savedRecord != null
+                    ? 'Tersimpan di Riwayat'
+                    : 'Simpan Rekaman',
+                icon: _savedRecord != null
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.bookmark_add_outlined,
+                loading: _saving,
+                onPressed: _savedRecord != null ? null : _saveToHistory,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppSecondaryButton(
+                label: 'Buat / Ubah Catatan Penelitian',
+                icon: Icons.note_add_outlined,
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ResearchNoteFormScreen(
+                        initialScanId: _savedRecord?.id,
+                        initialSampleCode: _codeCtrl.text.trim(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppOutlinedButton(
+                      label: 'Ekspor Hasil',
+                      icon: Icons.download_outlined,
+                      onPressed: _exportJson,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: AppOutlinedButton(
+                      label: 'Ke Riwayat',
+                      icon: Icons.history_rounded,
+                      onPressed: () => Navigator.of(context).pop(true),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -524,6 +504,7 @@ class _MetaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('$label: ', style: AppTextStyles.caption),
         Expanded(
@@ -537,40 +518,6 @@ class _MetaRow extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _StepBullet extends StatelessWidget {
-  final String text;
-  const _StepBullet({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 3),
-            child: Icon(
-              Icons.check_circle_outline_rounded,
-              size: 16,
-              color: AppColors.primaryBlue,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              text,
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

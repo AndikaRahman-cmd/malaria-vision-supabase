@@ -1,18 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../core/app_config.dart';
 import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import '../models/scan_record.dart';
-import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../services/research_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
 import 'research_notes_screen.dart';
 
-/// Halaman Profil / Akun bergaya modern clinical (referensi CareSync + DESIGN.md 9.10).
-/// Desain seragam untuk kedua peran; fitur khusus Peneliti tampil hanya untuk peran Peneliti.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -25,12 +21,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _totalScans = 0;
   int _infectedScans = 0;
   int _uninfectedScans = 0;
-  double _avgConfidence = 0;
   int _researchCount = 0;
-  ApiHealthInfo? _healthInfo;
   bool _loading = true;
-
-  bool get _serverOnline => _healthInfo?.online ?? false;
 
   @override
   void initState() {
@@ -55,26 +47,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         AuthService.fetchProfile(),
         ScanService.fetchStatsRows(),
         ResearchService.fetchAll(),
-        ApiService.fetchHealth(),
       ]);
       if (!mounted) return;
       final rows = results[1] as List<Map<String, dynamic>>;
       var inf = 0;
-      var confSum = 0.0;
       for (final r in rows) {
         if ((r['prediction'] ?? '').toString().toLowerCase() == 'parasitized') {
           inf++;
         }
-        confSum += (r['confidence'] as num?)?.toDouble() ?? 0;
       }
       setState(() {
         _profile = results[0] as UserProfile?;
         _totalScans = rows.length;
         _infectedScans = inf;
         _uninfectedScans = rows.length - inf;
-        _avgConfidence = rows.isEmpty ? 0 : confSum / rows.length;
         _researchCount = (results[2] as List).length;
-        _healthInfo = results[3] as ApiHealthInfo;
         _loading = false;
       });
     } catch (_) {
@@ -90,7 +77,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ubah Profil', style: AppTextStyles.h4),
+        title: const Text('Ubah Profil Peneliti', style: AppTextStyles.h4),
         content: TextField(
           controller: nameCtrl,
           decoration: const InputDecoration(
@@ -113,10 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
-    await AuthService.updateProfile(
-      fullName: nameCtrl.text,
-      role: p.normalizedRole,
-    );
+    await AuthService.updateProfile(fullName: nameCtrl.text);
     if (mounted) {
       showAppSnackBar(context, 'Profil berhasil diperbarui.', isSuccess: true);
     }
@@ -130,7 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ubah Kata Sandi', style: AppTextStyles.h4),
+        title: const Text('Kata Sandi & Keamanan', style: AppTextStyles.h4),
         content: Form(
           key: formKey,
           child: Column(
@@ -195,22 +179,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _toggleDemoRole() async {
-    final p = _profile;
-    if (p == null) return;
-    final nextRole = p.isResearcher
-        ? AppConstants.rolePublic
-        : AppConstants.roleResearcher;
-    await AuthService.updateProfile(fullName: p.fullName, role: nextRole);
-    if (mounted) {
-      showAppSnackBar(
-        context,
-        'Beralih ke tampilan peran $nextRole.',
-        isSuccess: true,
-      );
-    }
-  }
-
   void _showPrivacySheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -222,7 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Privasi & Kebijakan Penyimpanan Data',
+                'Privasi & Kebijakan Data',
                 style: AppTextStyles.h4.copyWith(color: AppColors.deepNavy),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -245,98 +213,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _showAboutSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.asset(
-                      AppConstants.appIconAsset,
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppConstants.appName,
-                        style: AppTextStyles.h3.copyWith(
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                      Text(
-                        '${AppConstants.appTagline} • v${AppConstants.appVersion}',
-                        style: AppTextStyles.caption,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Text(
-                AppConstants.aiDisclaimerFull,
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.textSecondary,
-                  height: 1.55,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              AppPrimaryButton(
-                label: 'Tutup',
-                onPressed: () => Navigator.pop(ctx),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _confirmLogout() async {
     final ok = await showAppConfirmationDialog(
       context,
       title: 'Keluar dari Akun?',
-      message:
-          'Anda akan keluar dari sesi CytoMal saat ini dan kembali ke halaman masuk.',
+      message: 'Anda akan keluar dari sesi peneliti CytoMal saat ini dan kembali ke halaman masuk.',
       confirmLabel: 'Keluar',
       isDestructive: true,
     );
     if (!ok) return;
     await AuthService.signOut();
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = _profile;
-    final isResearcher = p?.isResearcher ?? false;
     final email = AuthService.currentEmail ?? '-';
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Akun & Profil'),
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         actions: [
-          TextButton(
-            onPressed: _editProfile,
-            child: const Text('Edit Profil'),
-          ),
+          TextButton(onPressed: _editProfile, child: const Text('Edit Profil')),
         ],
       ),
       body: SafeArea(
         child: _loading
-            ? const AppLoadingState(title: 'Memuat profil akun...')
+            ? const AppLoadingState(title: 'Memuat profil peneliti...')
             : SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.pageHorizontal,
@@ -347,7 +259,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. User Header Card (ala CareSync Profile)
+                    // 1. Informasi Peneliti
                     AppCard(
                       padding: const EdgeInsets.all(AppSpacing.lg),
                       child: Row(
@@ -375,7 +287,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 Text(
                                   p?.fullName.isNotEmpty == true
                                       ? p!.fullName
-                                      : 'Pengguna CytoMal',
+                                      : 'Peneliti CytoMal',
                                   style: AppTextStyles.h4.copyWith(
                                     color: AppColors.deepNavy,
                                   ),
@@ -389,10 +301,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
                                 AppStatusBadge.info(
-                                  p?.normalizedRole ?? AppConstants.rolePublic,
-                                  icon: isResearcher
-                                      ? Icons.biotech_outlined
-                                      : Icons.person_outline_rounded,
+                                  AppConstants.roleResearcher,
+                                  icon: Icons.biotech_outlined,
                                 ),
                               ],
                             ),
@@ -402,7 +312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: AppSpacing.sectionGap),
 
-                    // 2. Ringkasan Aktivitas (2x2 Blue Tint metric cards ala CareSync Health Overview!)
+                    // 2. Ringkasan Aktivitas
                     Text(
                       'Ringkasan Aktivitas',
                       style: AppTextStyles.h4.copyWith(
@@ -416,7 +326,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       physics: const NeverScrollableScrollPhysics(),
                       crossAxisSpacing: AppSpacing.md,
                       mainAxisSpacing: AppSpacing.md,
-                      childAspectRatio: 1.55,
+                      childAspectRatio: 1.6,
                       children: [
                         _OverviewStatTile(
                           label: 'Total Deteksi',
@@ -425,42 +335,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           icon: Icons.science_outlined,
                         ),
                         _OverviewStatTile(
-                          label: 'Terindikasi',
+                          label: 'Parasitized',
                           value: '$_infectedScans',
                           unit: 'sampel',
                           icon: Icons.warning_amber_rounded,
                           valueColor: AppColors.danger,
                         ),
                         _OverviewStatTile(
-                          label: 'Tidak Terdeteksi',
+                          label: 'Uninfected',
                           value: '$_uninfectedScans',
                           unit: 'sampel',
                           icon: Icons.verified_user_outlined,
                           valueColor: AppColors.success,
                         ),
-                        isResearcher
-                            ? _OverviewStatTile(
-                                label: 'Catatan Riset',
-                                value: '$_researchCount',
-                                unit: 'dokumen',
-                                icon: Icons.menu_book_outlined,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const ResearchNotesScreen(),
-                                  ),
-                                ),
-                              )
-                            : _OverviewStatTile(
-                                label: 'Rata-rata Keyakinan',
-                                value: _avgConfidence.toStringAsFixed(0),
-                                unit: '%',
-                                icon: Icons.insights_outlined,
-                              ),
+                        _OverviewStatTile(
+                          label: 'Catatan Riset',
+                          value: '$_researchCount',
+                          unit: 'dokumen',
+                          icon: Icons.menu_book_outlined,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ResearchNotesScreen(),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sectionGap),
 
-                    // 3. Menu Pengaturan & Fitur Peran (ala CareSync Profile menu list)
+                    // 3. Menu Akun, Riset & Pengaturan (DESIGN.md 9.10 & 9.11)
                     AppCard(
                       padding: EdgeInsets.zero,
                       child: Column(
@@ -468,72 +371,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _AccountMenuRow(
                             icon: Icons.person_outline_rounded,
                             title: 'Edit Profil',
-                            subtitle: 'Perbarui nama tampilan akun Anda',
+                            subtitle: 'Perbarui nama tampilan peneliti',
                             onTap: _editProfile,
                           ),
                           const Divider(height: 1, color: AppColors.border),
                           _AccountMenuRow(
                             icon: Icons.lock_outline_rounded,
-                            title: 'Pengaturan Akun & Kata Sandi',
+                            title: 'Kata Sandi & Keamanan',
                             subtitle: 'Ubah kata sandi akun Anda',
                             onTap: _changePassword,
                           ),
-                          if (isResearcher) ...[
-                            const Divider(height: 1, color: AppColors.border),
-                            _AccountMenuRow(
-                              icon: Icons.menu_book_outlined,
-                              title: 'Dokumentasi Penelitian',
-                              subtitle: '$_researchCount catatan riset tersimpan',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const ResearchNotesScreen(),
-                                ),
-                              ),
-                            ),
-                          ],
                           const Divider(height: 1, color: AppColors.border),
                           _AccountMenuRow(
-                            icon: Icons.dns_outlined,
-                            title: 'Server API Malaria (P1 + SVM)',
-                            subtitle: _serverOnline
-                                ? 'Terhubung (${_healthInfo?.nFeatures ?? 46} fitur) • ${_healthInfo?.baseUrl ?? ''}'
-                                : 'Tidak terhubung (${_healthInfo?.baseUrl ?? ApiService.defaultBaseUrl})',
-                            onTap: () => showServerUrlDialog(
-                              context,
-                              onSaved: _load,
+                            icon: Icons.menu_book_outlined,
+                            title: 'Dokumentasi Penelitian',
+                            subtitle: '$_researchCount catatan riset tersimpan',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ResearchNotesScreen(),
+                              ),
                             ),
                           ),
-                          if (AppConfig.useDummyData) ...[
-                            const Divider(height: 1, color: AppColors.border),
-                            _AccountMenuRow(
-                              icon: Icons.swap_horiz_rounded,
-                              title: 'Ganti Peran Demo',
-                              subtitle: isResearcher
-                                  ? 'Beralih ke tampilan Masyarakat Umum'
-                                  : 'Beralih ke tampilan Peneliti',
-                              onTap: _toggleDemoRole,
-                            ),
-                          ],
                           const Divider(height: 1, color: AppColors.border),
                           _AccountMenuRow(
                             icon: Icons.privacy_tip_outlined,
-                            title: 'Pengaturan Privasi & Data',
-                            subtitle: 'Kebijakan penyimpanan & penghapusan data',
+                            title: 'Pengaturan Privasi',
+                            subtitle: 'Kebijakan penyimpanan & retensi data',
                             onTap: _showPrivacySheet,
-                          ),
-                          const Divider(height: 1, color: AppColors.border),
-                          _AccountMenuRow(
-                            icon: Icons.info_outline_rounded,
-                            title: 'Tentang CytoMal',
-                            subtitle: 'Versi ${AppConstants.appVersion} • Informasi AI',
-                            onTap: _showAboutSheet,
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
 
-                    // 4. Outlined Logout Button (ala CareSync Profile bottom Log out)
                     AppOutlinedButton(
                       label: 'Keluar',
                       icon: Icons.logout_rounded,
@@ -573,9 +443,7 @@ class _OverviewStatTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.blueTint,
         borderRadius: AppRadius.cardRadius,
-        border: Border.all(
-          color: AppColors.softBlue.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: AppColors.softBlue.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/components/app_bottom_nav.dart';
-import '../articles_screen.dart';
 import '../detection_screen.dart';
 import '../history_screen.dart';
-import '../profile_screen.dart';
 import 'home_screen.dart';
 
-/// Kerangka navigasi utama dengan 5 tab seragam untuk kedua peran (DESIGN.md Section 8).
-/// Urutan wajib: Home → Artikel → Deteksi (+) → History → Akun.
+/// Kerangka navigasi utama CytoMal dengan tepat 3 tab (DESIGN.md Section 8):
+/// 0: Home | 1: Deteksi (+) | 2: History.
+/// Akses Profil Peneliti berada di sudut kanan atas header Home.
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -18,18 +17,10 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
-  String _articleSearchQuery = '';
 
   void _switchTab(int i) {
     if (i == _index) return;
     setState(() => _index = i);
-  }
-
-  void _openArticleSearch(String query) {
-    setState(() {
-      _articleSearchQuery = query;
-      _index = 1;
-    });
   }
 
   @override
@@ -38,14 +29,9 @@ class _MainShellState extends State<MainShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          HomeScreen(
-            onSwitchTab: _switchTab,
-            onSearchArticles: _openArticleSearch,
-          ),
-          ArticlesScreen(initialQuery: _articleSearchQuery),
-          const DetectionScreen(),
-          HistoryScreen(onStartDetection: () => _switchTab(2)),
-          const ProfileScreen(),
+          HomeScreen(onSwitchTab: _switchTab),
+          DetectionScreen(onGoToHistory: () => _switchTab(2)),
+          HistoryScreen(onStartDetection: () => _switchTab(1)),
         ],
       ),
       bottomNavigationBar: AppBottomNavBar(

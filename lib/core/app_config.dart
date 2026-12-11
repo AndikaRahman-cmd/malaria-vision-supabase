@@ -15,16 +15,9 @@ class AppConfig {
     defaultValue: true,
   );
 
-  /// Akun demo untuk kedua peran resmi (DESIGN.md 1.2).
-  static const String demoPublicEmail = 'umum@cytomal.app';
-  static const String demoPublicPassword = '123456';
-
-  static const String demoResearcherEmail = 'peneliti@cytomal.app';
-  static const String demoResearcherPassword = '123456';
-
-  /// Alias kompatibilitas dengan akun demo sebelumnya.
-  static const String demoEmail = demoResearcherEmail;
-  static const String demoPassword = demoResearcherPassword;
+  /// Akun demo peneliti untuk mode dummy.
+  static const String demoEmail = 'peneliti@cytomal.app';
+  static const String demoPassword = '123456';
 
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
@@ -42,6 +35,6 @@ class AppConfig {
       !supabaseUrl.contains('YOUR-PROJECT-REF') &&
       !supabaseAnonKey.contains('YOUR-ANON-PUBLIC-KEY');
 
-  /// Hanya dua peran pengguna sesuai DESIGN.md 1.2 (tidak ada Admin).
+  /// CytoMal ditujukan khusus untuk Peneliti (DESIGN.md Section 16).
   static const List<String> roles = AppConstants.allowedRoles;
 }

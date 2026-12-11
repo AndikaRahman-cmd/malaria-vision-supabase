@@ -3,9 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../widgets/app_icons.dart';
 
-/// Bottom Navigation Bar resmi CytoMal dengan 5 item sesuai DESIGN.md Section 8.
-/// Urutan wajib: Home → Artikel → Deteksi (+) → History → Akun.
-/// Digunakan secara seragam oleh Masyarakat Umum maupun Peneliti.
+/// Bottom Navigation Bar resmi CytoMal dengan tepat 3 destinasi (DESIGN.md Section 8).
+/// Urutan wajib dari kiri ke kanan: Home → Deteksi (+) → History.
 class AppBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -28,7 +27,7 @@ class AppBottomNavBar extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: AppColors.deepNavy.withValues(alpha: 0.05),
-            blurRadius: 14,
+            blurRadius: 12,
             offset: const Offset(0, -3),
           ),
         ],
@@ -48,20 +47,14 @@ class AppBottomNavBar extends StatelessWidget {
                   selected: currentIndex == 0,
                   onTap: () => onTap(0),
                 ),
-                _NavItem(
-                  label: 'Artikel',
-                  glyph: LucideGlyph.newspaper,
-                  selected: currentIndex == 1,
-                  onTap: () => onTap(1),
-                ),
                 // Slot tengah untuk tombol Deteksi (+) yang menonjol
                 Expanded(
                   child: Semantics(
                     button: true,
-                    selected: currentIndex == 2,
+                    selected: currentIndex == 1,
                     label: 'Deteksi Malaria',
                     child: InkWell(
-                      onTap: () => onTap(2),
+                      onTap: () => onTap(1),
                       borderRadius: AppRadius.cardRadius,
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.end,
@@ -69,9 +62,9 @@ class AppBottomNavBar extends StatelessWidget {
                           const SizedBox(height: 36),
                           Text(
                             'Deteksi',
-                            style: AppTextStyles.small.copyWith(
+                            style: AppTextStyles.caption.copyWith(
                               fontWeight: FontWeight.w600,
-                              color: currentIndex == 2
+                              color: currentIndex == 1
                                   ? AppColors.primaryBlue
                                   : AppColors.deepNavy,
                             ),
@@ -85,29 +78,23 @@ class AppBottomNavBar extends StatelessWidget {
                 _NavItem(
                   label: 'History',
                   glyph: LucideGlyph.history,
-                  selected: currentIndex == 3,
-                  onTap: () => onTap(3),
-                ),
-                _NavItem(
-                  label: 'Akun',
-                  glyph: LucideGlyph.userRound,
-                  selected: currentIndex == 4,
-                  onTap: () => onTap(4),
+                  selected: currentIndex == 2,
+                  onTap: () => onTap(2),
                 ),
               ],
             ),
 
-            // Tombol Deteksi (+) menonjol di tengah (DESIGN.md 8.2)
+            // Tombol Deteksi (+) menonjol di tengah (DESIGN.md Section 8)
             Positioned(
               top: -16,
               child: Semantics(
                 button: true,
-                label: 'Mulai Deteksi AI',
+                label: 'Mulai Deteksi Malaria',
                 child: GestureDetector(
-                  onTap: () => onTap(2),
+                  onTap: () => onTap(1),
                   child: Container(
-                    width: 54,
-                    height: 54,
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
                       color: AppColors.primaryBlue,
                       shape: BoxShape.circle,
@@ -165,9 +152,8 @@ class _NavItem extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Indikator aktif sederhana di atas ikon (DESIGN.md 8.4)
               Container(
-                width: 22,
+                width: 24,
                 height: 3,
                 margin: const EdgeInsets.only(bottom: 7),
                 decoration: BoxDecoration(
@@ -177,7 +163,7 @@ class _NavItem extends StatelessWidget {
               ),
               LucideIcon(
                 glyph,
-                size: 21,
+                size: 22,
                 color: color,
                 strokeWidth: selected ? 2.1 : 1.75,
               ),
@@ -186,7 +172,7 @@ class _NavItem extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.small.copyWith(
+                style: AppTextStyles.caption.copyWith(
                   color: color,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),

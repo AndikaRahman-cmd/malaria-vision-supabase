@@ -10,7 +10,6 @@ import '../services/research_service.dart';
 import '../shared/components/app_components.dart';
 import 'research_note_form_screen.dart';
 
-/// Halaman Dokumentasi Penelitian khusus Peneliti (DESIGN.md 9.9 — CRUD lengkap).
 class ResearchNotesScreen extends StatefulWidget {
   const ResearchNotesScreen({super.key});
 
@@ -110,7 +109,7 @@ class _ResearchNotesScreenState extends State<ResearchNotesScreen> {
         actions: [
           if (_notes.isNotEmpty)
             IconButton(
-              tooltip: 'Ekspor semua catatan (JSON)',
+              tooltip: 'Ekspor semua catatan',
               icon: const Icon(Icons.ios_share_rounded, size: 20),
               onPressed: _exportAll,
             ),

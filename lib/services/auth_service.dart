@@ -6,7 +6,7 @@ import '../core/constants/app_constants.dart';
 import '../models/scan_record.dart';
 import 'dummy_store.dart';
 
-/// Autentikasi & profil. Otomatis memakai DummyStore bila mode dummy aktif,
+/// Autentikasi & profil peneliti. Otomatis memakai DummyStore bila mode dummy aktif,
 /// atau Supabase bila `--dart-define=USE_DUMMY=false`.
 class AuthService {
   AuthService._();
@@ -14,7 +14,6 @@ class AuthService {
   static bool get _dummy => AppConfig.useDummyData;
   static SupabaseClient get _db => Supabase.instance.client;
 
-  /// Notifier perubahan profil (nama/peran) agar semua tab ikut menyegarkan UI.
   static final ValueNotifier<int> profileRevision = ValueNotifier<int>(0);
   static void _bumpProfile() => profileRevision.value++;
 
@@ -50,14 +49,11 @@ class AuthService {
     required String fullName,
     required String email,
     required String password,
-    required String role,
+    String role = AppConstants.roleResearcher,
   }) async {
-    final safeRole = AppConstants.allowedRoles.contains(role)
-        ? role
-        : AppConstants.rolePublic;
     if (_dummy) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
-      DummyStore.signUp(fullName, email, password, safeRole);
+      DummyStore.signUp(fullName, email, password, AppConstants.roleResearcher);
       _bumpProfile();
       return true;
     }
@@ -65,7 +61,10 @@ class AuthService {
       final res = await _db.auth.signUp(
         email: email.trim(),
         password: password,
-        data: {'full_name': fullName.trim(), 'role': safeRole},
+        data: {
+          'full_name': fullName.trim(),
+          'role': AppConstants.roleResearcher,
+        },
       );
       _bumpProfile();
       return res.session != null;
@@ -119,11 +118,10 @@ class AuthService {
         .maybeSingle();
     if (row == null) {
       final meta = user.userMetadata ?? {};
-      final rawRole = (meta['role'] ?? AppConstants.rolePublic).toString();
       return UserProfile(
         id: user.id,
         fullName: (meta['full_name'] ?? user.email ?? '').toString(),
-        role: rawRole == 'Tenaga Medis' ? AppConstants.roleResearcher : rawRole,
+        role: AppConstants.roleResearcher,
       );
     }
     return UserProfile.fromMap(row);
@@ -131,13 +129,10 @@ class AuthService {
 
   static Future<void> updateProfile({
     required String fullName,
-    required String role,
+    String role = AppConstants.roleResearcher,
   }) async {
-    final safeRole = AppConstants.allowedRoles.contains(role)
-        ? role
-        : AppConstants.rolePublic;
     if (_dummy) {
-      DummyStore.updateProfile(fullName, safeRole);
+      DummyStore.updateProfile(fullName, AppConstants.roleResearcher);
       _bumpProfile();
       return;
     }
@@ -146,7 +141,7 @@ class AuthService {
     await _db.from('profiles').upsert({
       'id': user.id,
       'full_name': fullName.trim(),
-      'role': safeRole,
+      'role': AppConstants.roleResearcher,
     });
     _bumpProfile();
   }

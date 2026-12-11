@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../shared/components/app_components.dart';
 
-/// Layar informasi apabila aplikasi dijalankan dalam mode Supabase tanpa konfigurasi.
 class SetupRequiredScreen extends StatelessWidget {
   const SetupRequiredScreen({super.key});
 

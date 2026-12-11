@@ -25,15 +25,9 @@ class DummyStore {
   static String? currentEmail;
 
   static final Map<String, _DummyUser> _users = {
-    AppConfig.demoPublicEmail: _DummyUser(
-      AppConfig.demoPublicEmail,
-      AppConfig.demoPublicPassword,
-      'Rania Putri',
-      AppConstants.rolePublic,
-    ),
-    AppConfig.demoResearcherEmail: _DummyUser(
-      AppConfig.demoResearcherEmail,
-      AppConfig.demoResearcherPassword,
+    AppConfig.demoEmail: _DummyUser(
+      AppConfig.demoEmail,
+      AppConfig.demoPassword,
       'Dr. Dimas Pratama',
       AppConstants.roleResearcher,
     ),
@@ -72,9 +66,7 @@ class DummyStore {
     if (_users.containsKey(key)) {
       throw Exception('Email sudah terdaftar. Silakan masuk.');
     }
-    final normalizedRole = AppConstants.allowedRoles.contains(role)
-        ? role
-        : AppConstants.rolePublic;
+    final normalizedRole = AppConstants.roleResearcher;
     _users[key] = _DummyUser(key, password, fullName.trim(), normalizedRole);
     currentEmail = key;
     loggedIn.value = true;

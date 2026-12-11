@@ -75,7 +75,7 @@ class ScanRecord {
   }
 }
 
-/// Profil pengguna dari tabel `profiles`.
+/// Profil peneliti dari tabel `profiles`.
 class UserProfile {
   final String id;
   final String fullName;
@@ -84,19 +84,14 @@ class UserProfile {
   const UserProfile({
     required this.id,
     required this.fullName,
-    required this.role,
+    this.role = AppConstants.roleResearcher,
   });
 
-  bool get isResearcher =>
-      role.toLowerCase().contains('peneliti') ||
-      role.toLowerCase().contains('research');
-
-  String get normalizedRole =>
-      isResearcher ? AppConstants.roleResearcher : AppConstants.rolePublic;
+  String get displayRole => AppConstants.roleResearcher;
 
   String get firstName {
     final trimmed = fullName.trim();
-    if (trimmed.isEmpty) return 'Pengguna';
+    if (trimmed.isEmpty) return 'Peneliti';
     return trimmed.split(RegExp(r'\s+')).first;
   }
 
@@ -107,18 +102,11 @@ class UserProfile {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
-  factory UserProfile.fromMap(Map<String, dynamic> m) {
-    final rawRole = (m['role'] ?? AppConstants.rolePublic).toString();
-    // Map legacy 'Tenaga Medis' role cleanly to Peneliti so existing accounts keep clinical access
-    final mappedRole = rawRole == 'Tenaga Medis'
-        ? AppConstants.roleResearcher
-        : rawRole;
-    return UserProfile(
-      id: m['id'].toString(),
-      fullName: (m['full_name'] ?? '').toString(),
-      role: mappedRole,
-    );
-  }
+  factory UserProfile.fromMap(Map<String, dynamic> m) => UserProfile(
+    id: m['id'].toString(),
+    fullName: (m['full_name'] ?? '').toString(),
+    role: AppConstants.roleResearcher,
+  );
 }
 
 String formatDateTime(DateTime d) {

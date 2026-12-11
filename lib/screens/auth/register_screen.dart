@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
 import '../../shared/components/app_components.dart';
 import 'auth_layout.dart';
 
-/// Halaman Registrasi bergaya modern clinical (referensi CareSync + DESIGN.md 9.3).
+
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -21,7 +20,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
 
-  String _selectedRole = AppConstants.rolePublic;
   bool _obscurePass = true;
   bool _obscureConfirm = true;
   bool _agreed = true;
@@ -57,7 +55,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         fullName: _nameCtrl.text,
         email: _emailCtrl.text,
         password: _passCtrl.text,
-        role: _selectedRole,
       );
       if (!mounted) return;
       if (active) {
@@ -107,21 +104,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Daftar Akun',
+                      'Daftar Akun Peneliti',
                       textAlign: TextAlign.center,
                       style: AppTextStyles.h1.copyWith(
                         color: AppColors.primaryBlue,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Buat akun CytoMal sesuai kebutuhan penggunaan Anda.',
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.body.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
 
                     if (_errorMessage != null) ...[
                       Container(
@@ -145,7 +133,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                     AppInputField(
                       label: 'Nama Lengkap',
-                      hint: 'Masukkan nama lengkap Anda',
+                      hint: 'Contoh: Dr. Dimas Pratama',
                       controller: _nameCtrl,
                       textInputAction: TextInputAction.next,
                       validator: validateName,
@@ -153,51 +141,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const SizedBox(height: AppSpacing.formFieldGap),
                     AppInputField(
                       label: 'Alamat Email',
-                      hint: 'nama@email.com',
+                      hint: 'peneliti@institusi.ac.id',
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       validator: validateEmail,
                     ),
-                    const SizedBox(height: AppSpacing.formFieldGap),
-
-                    // Role Selection (Hanya 2 peran sesuai DESIGN.md 1.2)
-                    Text(
-                      'Peran Pengguna',
-                      style: AppTextStyles.label.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _RoleSelectorCard(
-                            title: AppConstants.rolePublic,
-                            subtitle: 'Skrining & edukasi',
-                            icon: Icons.person_outline_rounded,
-                            selected: _selectedRole == AppConstants.rolePublic,
-                            onTap: () => setState(
-                              () => _selectedRole = AppConstants.rolePublic,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: _RoleSelectorCard(
-                            title: AppConstants.roleResearcher,
-                            subtitle: 'Detail teknis & riset',
-                            icon: Icons.biotech_outlined,
-                            selected:
-                                _selectedRole == AppConstants.roleResearcher,
-                            onTap: () => setState(
-                              () => _selectedRole = AppConstants.roleResearcher,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
                     const SizedBox(height: AppSpacing.formFieldGap),
                     AppInputField(
                       label: 'Kata Sandi',
@@ -265,7 +214,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
-                            'Saya menyetujui Kebijakan Privasi dan memahami bahwa hasil AI bukan diagnosis medis.',
+                            'Saya menyetujui Kebijakan Privasi dan memahami bahwa hasil AI adalah alat bantu riset, bukan diagnosis medis definitif.',
                             style: AppTextStyles.caption,
                           ),
                         ),
@@ -307,69 +256,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RoleSelectorCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _RoleSelectorCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.buttonRadius,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.blueTint : AppColors.surface,
-          borderRadius: AppRadius.buttonRadius,
-          border: Border.all(
-            color: selected ? AppColors.primaryBlue : AppColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: selected ? AppColors.primaryBlue : AppColors.textSecondary,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.label.copyWith(
-                color: selected ? AppColors.deepNavy : AppColors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.small,
-            ),
-          ],
         ),
       ),
     );

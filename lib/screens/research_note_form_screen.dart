@@ -10,7 +10,6 @@ import '../services/research_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
 
-/// Form Tambah / Ubah Dokumentasi Penelitian (DESIGN.md 9.9).
 class ResearchNoteFormScreen extends StatefulWidget {
   final ResearchNote? existing;
   final String? initialScanId;

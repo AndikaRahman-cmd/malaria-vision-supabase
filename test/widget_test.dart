@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:malaria_vision_lab/core/constants/app_constants.dart';
 import 'package:malaria_vision_lab/core/theme/app_theme.dart';
 import 'package:malaria_vision_lab/screens/auth/login_screen.dart';
 import 'package:malaria_vision_lab/screens/auth/register_screen.dart';
@@ -18,7 +17,7 @@ void main() {
     expect(find.text('Supabase belum dikonfigurasi'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen menampilkan form masuk dan akses demo 2 peran', (
+  testWidgets('LoginScreen khusus peneliti tanpa peran Masyarakat Umum', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -27,23 +26,22 @@ void main() {
     expect(find.text('Masuk'), findsWidgets);
     expect(find.text('Alamat Email'), findsOneWidget);
     expect(find.text('Kata Sandi'), findsOneWidget);
-    expect(find.text('Masyarakat'), findsOneWidget);
-    expect(find.text('Peneliti'), findsOneWidget);
+    expect(find.text('Masyarakat'), findsNothing);
   });
 
-  testWidgets('RegisterScreen hanya menyediakan 2 peran (tanpa Admin)', (
+  testWidgets('RegisterScreen khusus peneliti (tanpa Masyarakat Umum & Admin)', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(theme: AppTheme.lightTheme, home: const RegisterScreen()),
     );
-    expect(find.text(AppConstants.rolePublic), findsOneWidget);
-    expect(find.text(AppConstants.roleResearcher), findsOneWidget);
+    expect(find.text('Daftar Akun Peneliti'), findsOneWidget);
+    expect(find.text('Masyarakat Umum'), findsNothing);
     expect(find.text('Admin'), findsNothing);
   });
 
   testWidgets(
-    'MainShell memiliki 5 item Bottom Navigation Bar sesuai urutan DESIGN.md',
+    'MainShell memiliki tepat 3 item Bottom Navigation Bar dan ikon Profil di Home',
     (tester) async {
       DummyStore.signIn('peneliti@cytomal.app', '123456');
       await tester.pumpWidget(
@@ -52,10 +50,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Artikel'), findsOneWidget);
       expect(find.text('Deteksi'), findsOneWidget);
       expect(find.text('History'), findsOneWidget);
-      expect(find.text('Akun'), findsOneWidget);
+      expect(find.text('Artikel'), findsNothing);
+      expect(find.text('Akun'), findsNothing);
+      expect(
+        find.bySemanticsLabel('Buka Profil dan Pengaturan Akun'),
+        findsOneWidget,
+      );
     },
   );
 }

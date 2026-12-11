@@ -5,7 +5,6 @@ import '../../services/auth_service.dart';
 import '../../shared/components/app_components.dart';
 import 'auth_layout.dart';
 
-/// Halaman Lupa Kata Sandi (DESIGN.md 9.3).
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
 

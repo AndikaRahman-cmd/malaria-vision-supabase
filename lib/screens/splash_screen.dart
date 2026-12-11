@@ -5,8 +5,7 @@ import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import 'onboarding_screen.dart';
 
-/// Layar pembuka CytoMal (DESIGN.md 9.1).
-/// Menampilkan ikon aplikasi resmi pada latar Surface dengan tipografi Manrope.
+
 class SplashScreen extends StatefulWidget {
   final Widget next;
   const SplashScreen({super.key, required this.next});
