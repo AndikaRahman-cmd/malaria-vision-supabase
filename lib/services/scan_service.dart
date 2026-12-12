@@ -5,13 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/app_config.dart';
 import '../models/scan_record.dart';
-import 'dummy_store.dart';
 
-/// Riwayat scan. Mode dummy: disimpan di memori. Mode Supabase: tabel `scans` + Storage.
+/// Riwayat scan: tabel `scans` + Supabase Storage.
 class ScanService {
   ScanService._();
 
-  static bool get _dummy => AppConfig.useDummyData;
   static SupabaseClient get _db => Supabase.instance.client;
 
   /// Naik setiap kali ada perubahan data agar Beranda & Riwayat memuat ulang.
@@ -27,20 +25,6 @@ class ScanService {
     String? sampleCode,
     String? notes,
   }) async {
-    if (_dummy) {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      final rec = DummyStore.addScan(
-        imageBytes: imageBytes,
-        maskBytes: maskBytes,
-        backendResponse: backendResponse,
-        method: method,
-        classifier: classifier,
-        sampleCode: sampleCode,
-        notes: notes,
-      );
-      _bump();
-      return rec;
-    }
 
     final user = _db.auth.currentUser;
     if (user == null)
@@ -103,9 +87,6 @@ class ScanService {
   }
 
   static Future<List<ScanRecord>> fetchHistory({int limit = 100}) async {
-    if (_dummy) {
-      return DummyStore.scans.take(limit).toList();
-    }
     final rows = await _db
         .from('scans')
         .select()
@@ -120,18 +101,6 @@ class ScanService {
 
   /// Ringan: hanya kolom untuk statistik dashboard.
   static Future<List<Map<String, dynamic>>> fetchStatsRows() async {
-    if (_dummy) {
-      return DummyStore.scans
-          .map(
-            (r) => {
-              'prediction': r.prediction,
-              'method': r.method,
-              'confidence': r.confidence,
-              'created_at': r.createdAt.toIso8601String(),
-            },
-          )
-          .toList();
-    }
     final rows = await _db
         .from('scans')
         .select('prediction, method, confidence, created_at')
@@ -163,16 +132,6 @@ class ScanService {
         ? null
         : sampleCode.trim();
     final note = (notes == null || notes.trim().isEmpty) ? null : notes.trim();
-    if (_dummy) {
-      for (final r in DummyStore.scans) {
-        if (r.id == id) {
-          r.sampleCode = code;
-          r.notes = note;
-        }
-      }
-      _bump();
-      return;
-    }
     await _db
         .from('scans')
         .update({'sample_code': code, 'notes': note})
@@ -181,11 +140,6 @@ class ScanService {
   }
 
   static Future<void> delete(ScanRecord r) async {
-    if (_dummy) {
-      DummyStore.scans.removeWhere((x) => x.id == r.id);
-      _bump();
-      return;
-    }
     final paths = [
       if (r.imagePath != null) r.imagePath!,
       if (r.maskPath != null) r.maskPath!,

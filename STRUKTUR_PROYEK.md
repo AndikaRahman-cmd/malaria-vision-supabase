@@ -3,12 +3,12 @@
 Dokumen ini untuk menjelaskan kode saat presentasi. Aplikasi memakai pola sederhana tiga lapis:
 
 ```
-Layar (screens/)  →  Service (services/)  →  DummyStore (data palsu)  ATAU  Supabase / Flask
-   tampilan UI         logika & data          dipilih oleh AppConfig.useDummyData
+Layar (screens/)  →  Service (services/)  →  Supabase (data) / Flask (analisis citra)
+   tampilan UI         logika & data
 ```
 
 Aturan yang bisa kamu sebut saat menjelaskan: **layar tidak pernah bicara langsung ke database**. Layar memanggil
-service, dan service yang memutuskan memakai data dummy atau Supabase. Karena itu mengganti sumber data tidak perlu mengubah layar.
+service, dan service yang berbicara dengan Supabase. Karena itu mengubah cara penyimpanan data tidak perlu mengubah layar.
 
 ## 1. Pohon direktori
 
@@ -17,7 +17,7 @@ malaria-vision-supabase/
 ├── lib/                                  ← SEMUA kode aplikasi Flutter (Dart)
 │   ├── main.dart                         ← titik masuk app + AuthGate (login → halaman utama)
 │   ├── core/
-│   │   └── app_config.dart               ← pengaturan: mode dummy ON/OFF, kredensial Supabase, peran
+│   │   └── app_config.dart               ← pengaturan: kredensial Supabase, peran
 │   ├── models/                           ← bentuk data (class)
 │   │   ├── patient.dart                  ← Patient (data pasien — entitas CRUD)
 │   │   ├── scan_record.dart              ← ScanRecord (riwayat scan) + UserProfile
@@ -27,7 +27,6 @@ malaria-vision-supabase/
 │   │   ├── scan_service.dart             ← CRUD riwayat scan
 │   │   ├── patient_service.dart          ← CRUD data pasien
 │   │   ├── api_service.dart              ← kirim citra ke backend Flask (/api/analyze)
-│   │   └── dummy_store.dart              ← data palsu di memori (mode dummy)
 │   ├── screens/                          ← halaman (UI)
 │   │   ├── splash_screen.dart            ← layar pembuka
 │   │   ├── setup_required_screen.dart    ← peringatan bila Supabase belum diisi
@@ -97,16 +96,15 @@ Hasil prediksi dan confidence sengaja tidak bisa diubah, karena itu keluaran mod
 | **Update** | Ikon pensil (nama) dan "Ganti password" | `profile_screen.dart` | `_editProfile()`, `_changePassword()` |
 | **Delete** | Belum ada (hapus akun tidak diimplementasikan) | — | — |
 
-Di mode dummy, data tersimpan di memori (`dummy_store.dart`) dan hilang saat aplikasi ditutup. Di mode Supabase, data masuk ke tabel
-`patients`, `scans`, `profiles` (lihat `supabase/schema.sql`).
+Data masuk ke tabel `patients`, `scans`, `profiles`, `research_notes` (lihat `supabase/schema.sql`).
 
 ## 3. Peta fitur → file → yang dijelaskan saat live coding
 
 ### Login (`screens/auth/login_screen.dart`)
 1. `Form` + `TextFormField` dengan `validator` (`validateEmail`, `validatePassword` di `auth_layout.dart`).
 2. Tombol Masuk memanggil `_submit()`: validasi form → `AuthService.signIn()`.
-3. Mode dummy: `DummyStore.signIn()` mengecek email/password lalu mengubah `DummyStore.loggedIn` jadi `true`.
-4. `AuthGate` di `main.dart` mendengarkan `loggedIn` (`ValueListenableBuilder`), lalu otomatis menampilkan `MainShell`.
+3. `AuthService.signIn()` memanggil Supabase Auth (`signInWithPassword`).
+4. `AuthGate` di `main.dart` mendengarkan `AuthService.authChanges` (`StreamBuilder`), lalu otomatis menampilkan `MainShell`.
    Inilah alasan Login tidak perlu `Navigator.push` ke halaman utama.
 
 ### Registrasi (`screens/auth/register_screen.dart`)
@@ -132,20 +130,18 @@ Menampilkan gambar lewat `RecordImage` (`common_widgets.dart`: memori / URL Stor
 
 ### Data Pasien (`screens/patients_screen.dart`, `patient_form_screen.dart`, `services/patient_service.dart`)
 Satu form dipakai dua mode: `patient == null` untuk tambah, `patient != null` untuk ubah. Validasi: nomor RM wajib dan unik, umur 0–120.
-Di `PatientService`, `_ensureUniqueDummy()` (dummy) dan kode error `23505` (Supabase) menolak nomor RM ganda.
+Di `PatientService`, kode error `23505` (Supabase) menolak nomor RM ganda.
 
 ### Bandingkan Metode (`screens/compare_screen.dart`)
 `ApiService.analyzeAllMethods()` menjalankan B0, B1, B2, dan P1 **paralel** (`Future.wait`). Hasilnya ditampilkan di `DataTable`.
-Tanpa backend, tabel memakai `DummyStore.compareDummy()` dan diberi peringatan "data dummy".
+
 
 ### Profil (`screens/profile_screen.dart`)
 Edit profil, ganti password, status server (`ApiService.isOnline()`), dialog URL server (`showServerUrlDialog` di `common_widgets.dart`), logout.
 
-### Lapisan service & mode dummy (`services/*`, `core/app_config.dart`)
-`AppConfig.useDummyData` (default `true`) dibaca di setiap service: `if (_dummy) { pakai DummyStore } else { pakai Supabase }`.
-Beralih ke database sungguhan: `flutter run --dart-define=USE_DUMMY=false` plus URL dan anon key Supabase.
+### Lapisan service (`services/*`, `core/app_config.dart`)
+Setiap service memakai `Supabase.instance.client`. URL dan key dikirim lewat `--dart-define=SUPABASE_URL=...` dan `--dart-define=SUPABASE_ANON_KEY=...`.
 
-## 4. Akun demo & catatan jujur
-- Akun demo (mode dummy): `demo@malaria.app` / `123456`.
+## 4. Catatan jujur
 - Prediksi di mode simulasi adalah data contoh, bukan hasil model riset. Model SVM/KNN sungguhan menunggu backend dari teman.
 - Hasil analisis yang disimpan dari mode simulasi ikut berlabel heuristik di halaman Detail.

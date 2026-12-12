@@ -3,18 +3,20 @@
 > **Proyek Kelompok 4 • Pengolahan Citra Digital.** Bagian aplikasi mobile: login/registrasi, dashboard,
 > scan, riwayat, perbandingan metode, dan profil.
 
-## Mode data dummy (default)
+## Menjalankan aplikasi
 
-Aplikasi **langsung jalan tanpa Supabase dan tanpa backend**:
+Aplikasi memakai **Supabase** untuk login, data pasien, riwayat, dan penyimpanan foto
+(siapkan database dengan [`SETUP_SUPABASE.md`](SETUP_SUPABASE.md)).
 
 ```bash
 flutter pub get
-flutter run
+flutter run \
+  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=sb_publishable_...
 ```
 
-- Login memakai akun demo `demo@malaria.app` / `123456` (atau daftar akun baru; peran: Tenaga Medis; tersimpan sementara di memori).
-- Riwayat berisi data contoh. Hasil scan yang disimpan masuk ke riwayat selama aplikasi terbuka.
-- Bila backend belum ada, hasil analisis berlabel **simulasi**.
+- Tanpa kedua `--dart-define` di atas, aplikasi menampilkan layar "Supabase belum dikonfigurasi".
+- Analisis citra butuh backend Flask/FastAPI (`backend/`). Bila belum jalan, hasil analisis berlabel **simulasi**.
 
 ## Fitur & CRUD
 
@@ -27,15 +29,7 @@ Menu bawah: **Beranda • Scan • Riwayat • Pasien • Profil**. CRUD ada di 
 |---|---|---|
 | Tampilan aplikasi mobile | kamu | README ini |
 | API analisis citra (`/api/analyze`) | teman (backend) | [`API_CONTRACT.md`](API_CONTRACT.md) |
-| Login & riwayat nyata | putuskan bersama: Supabase atau backend sendiri | [`SETUP_SUPABASE.md`](SETUP_SUPABASE.md) |
-
-Pindah ke mode nyata:
-
-```bash
-flutter run --dart-define=USE_DUMMY=false \
-  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=eyJ...
-```
+| Login & riwayat | Supabase | [`SETUP_SUPABASE.md`](SETUP_SUPABASE.md) |
 
 ---
 

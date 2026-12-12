@@ -7,7 +7,6 @@ import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import '../models/scan_record.dart';
 import '../models/segmentation_result.dart';
-import '../services/dummy_store.dart';
 import '../services/image_quality_service.dart';
 import '../services/scan_service.dart';
 import '../shared/components/app_components.dart';
@@ -68,7 +67,7 @@ class _DetectionResultScreenState extends State<DetectionResultScreen> {
     try {
       final resp =
           widget.analysis.rawResponse ??
-          DummyStore.responseFromAnalysis(widget.analysis);
+          _responseFromAnalysis(widget.analysis);
       final combinedNotes = [
         if (_tagCtrl.text.trim().isNotEmpty) '[${_tagCtrl.text.trim()}]',
         if (_notesCtrl.text.trim().isNotEmpty) _notesCtrl.text.trim(),
@@ -520,4 +519,40 @@ class _MetaRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Menyusun payload riwayat bila respons mentah backend tidak tersedia.
+Map<String, dynamic> _responseFromAnalysis(SegmentationAnalysisResult r) {
+  return {
+    'prediction': r.predictedClass.isInfected ? 'Parasitized' : 'Uninfected',
+    'confidence': r.confidence,
+    'mask_status': r.maskStatus,
+    'is_production_model': false,
+    'features': {
+      'shape': {
+        'area': r.shape.area,
+        'perimeter': r.shape.perimeter,
+        'circularity': r.shape.circularity,
+        'area_ratio': r.shape.areaRatio,
+      },
+      'color': {
+        'mean_l': r.colorTexture.meanL,
+        'std_l': r.colorTexture.stdL,
+        'mean_a': r.colorTexture.meanA,
+        'mean_b_ch': r.colorTexture.meanB,
+      },
+      'texture': {
+        'glcm_contrast': r.colorTexture.glcmContrast,
+        'glcm_homogeneity': r.colorTexture.glcmHomogeneity,
+        'glcm_energy': r.colorTexture.glcmEnergy,
+        'lbp_energy': r.colorTexture.lbpEnergy,
+      },
+    },
+    'timing': {
+      'preprocessing_ms': r.latency.prepAndSegMs,
+      'feature_extraction_ms': r.latency.featureExtractionMs,
+      'inference_ms': r.latency.classificationMs,
+      'total_ms': r.latency.totalMs,
+    },
+  };
 }

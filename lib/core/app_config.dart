@@ -2,22 +2,11 @@ import 'constants/app_constants.dart';
 
 /// Konfigurasi aplikasi & Supabase.
 ///
-/// Kirim lewat --dart-define saat run untuk mode Supabase:
-///   flutter run --dart-define=USE_DUMMY=false \
-///               --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
-///               --dart-define=SUPABASE_ANON_KEY=eyJ...
+/// Kirim lewat --dart-define saat run:
+///   flutter run --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
+///               --dart-define=SUPABASE_ANON_KEY=sb_publishable_...
 class AppConfig {
   AppConfig._();
-
-  /// MODE DATA DUMMY (default: aktif).
-  static const bool useDummyData = bool.fromEnvironment(
-    'USE_DUMMY',
-    defaultValue: true,
-  );
-
-  /// Akun demo peneliti untuk mode dummy.
-  static const String demoEmail = 'peneliti@cytomal.app';
-  static const String demoPassword = '123456';
 
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',

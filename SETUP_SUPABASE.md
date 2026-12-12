@@ -2,9 +2,8 @@
 
 Ikuti berurutan. Estimasi total: 30–45 menit.
 
-> **Catatan:** panduan ini hanya diperlukan bila kelompokmu memilih Supabase untuk login & riwayat.
-> Untuk sekarang aplikasi berjalan dengan **mode dummy** (lihat README). Saat mengikuti panduan ini,
-> jalankan aplikasi dengan `--dart-define=USE_DUMMY=false` (lihat Tahap 4 dan 6).
+> **Catatan:** aplikasi sekarang **hanya memakai Supabase** (mode dummy/demo sudah dihapus).
+> Tanpa `SUPABASE_URL` dan `SUPABASE_ANON_KEY` aplikasi menampilkan layar "Supabase belum dikonfigurasi".
 
 ## Gambaran arsitektur
 
@@ -52,7 +51,7 @@ Flutter (HP)  ──login/data/foto──►  Supabase (Auth + Postgres + Storag
 2. Buka `lib/core/app_config.dart`, ganti `YOUR-PROJECT-REF` dan `YOUR-ANON-PUBLIC-KEY`.
    - atau jalankan dengan `--dart-define` (lebih aman, tidak ikut ter-commit):
      ```bash
-     flutter run --dart-define=USE_DUMMY=false \
+     flutter run \
        --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
        --dart-define=SUPABASE_ANON_KEY=eyJ...
      ```
@@ -75,9 +74,11 @@ python backend/app.py
 
 ```bash
 flutter pub get
-flutter run --dart-define=USE_DUMMY=false
+flutter run \
+  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=sb_publishable_...
 ```
-(Tanpa `--dart-define` aplikasi berjalan di mode dummy.)
+(Tanpa `--dart-define` aplikasi menampilkan layar setup Supabase.)
 
 Alur uji:
 1. Splash → halaman **Login** → **Daftar** → buat akun.

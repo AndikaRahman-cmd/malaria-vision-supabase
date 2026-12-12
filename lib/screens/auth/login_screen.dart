@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_config.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
@@ -50,12 +49,6 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-  }
-
-  Future<void> _demoSignIn() async {
-    _emailCtrl.text = AppConfig.demoEmail;
-    _passCtrl.text = AppConfig.demoPassword;
-    await _submit();
   }
 
   @override
@@ -216,31 +209,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       loading: _loading,
                       onPressed: _submit,
                     ),
-
-                    if (AppConfig.useDummyData) ...[
-                      const SizedBox(height: AppSpacing.xl),
-                      Row(
-                        children: [
-                          const Expanded(child: Divider(color: AppColors.border)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.md,
-                            ),
-                            child: Text(
-                              'atau mode demo',
-                              style: AppTextStyles.caption,
-                            ),
-                          ),
-                          const Expanded(child: Divider(color: AppColors.border)),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      AppSecondaryButton(
-                        label: 'Masuk dengan Akun Demo Peneliti',
-                        icon: Icons.biotech_outlined,
-                        onPressed: _loading ? null : _demoSignIn,
-                      ),
-                    ],
 
                     const SizedBox(height: AppSpacing.xxl),
                     Row(

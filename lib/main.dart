@@ -9,12 +9,11 @@ import 'screens/main/main_shell.dart';
 import 'screens/setup_required_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/auth_service.dart';
-import 'services/dummy_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (!AppConfig.useDummyData && AppConfig.isSupabaseConfigured) {
+  if (AppConfig.isSupabaseConfigured) {
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
       anonKey: AppConfig.supabaseAnonKey,
@@ -34,7 +33,7 @@ class CytoMalApp extends StatelessWidget {
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: (AppConfig.useDummyData || AppConfig.isSupabaseConfigured)
+      home: AppConfig.isSupabaseConfigured
           ? const SplashScreen(next: AuthGate())
           : const SetupRequiredScreen(),
     );
@@ -47,13 +46,6 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppConfig.useDummyData) {
-      return ValueListenableBuilder<bool>(
-        valueListenable: DummyStore.loggedIn,
-        builder: (context, loggedIn, _) =>
-            loggedIn ? const MainShell() : const LoginScreen(),
-      );
-    }
     return StreamBuilder<AuthState>(
       stream: AuthService.authChanges,
       builder: (context, snapshot) {

@@ -169,3 +169,17 @@ create policy "research_notes_update_own" on public.research_notes
   for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "research_notes_delete_own" on public.research_notes
   for delete using (auth.uid() = user_id);
+
+-- =====================================================================
+-- 8) IZIN DASAR (GRANT) - wajib agar role "authenticated" bisa mengakses tabel.
+--    Tanpa ini muncul error "permission denied for table ... (42501)".
+-- =====================================================================
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select, insert, update, delete
+  on public.profiles, public.scans, public.patients, public.research_notes
+  to authenticated;
+
+grant all
+  on public.profiles, public.scans, public.patients, public.research_notes
+  to service_role;

@@ -24,7 +24,7 @@ class ScanRecord {
   String? imageUrl;
   String? maskUrl;
 
-  /// Dipakai mode dummy (gambar disimpan di memori, bukan di Storage).
+  /// Gambar di memori (mis. hasil analisis yang baru diambil, belum dimuat dari Storage).
   Uint8List? imageBytes;
   Uint8List? maskBytes;
 
