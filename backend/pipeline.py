@@ -142,3 +142,143 @@ def make_visual_overlays(img_bgr: np.ndarray, mask_p1: np.ndarray) -> dict:
         'mask_p1_png': _encode_png_b64(mask_p1),
         'contour_overlay_png': _encode_png_b64(overlay),
     }
+
+
+def validate_malaria_cell_image(
+    bgr: np.ndarray,
+    mask: np.ndarray,
+    seg_failed: bool,
+    feats: dict,
+    z_scores: np.ndarray | None = None,
+    img_size: int = 128,
+) -> tuple[bool, str, dict[str, Any]]:
+    """
+    Validasi domain citra sel darah merah mikroskopis (gaya single-cell NIH berlatar gelap)
+    sebelum prediksi SVM agar gambar umum (wajah, pemandangan, dokumen, ikon, screenshot) ditolak.
+    """
+    h, w = bgr.shape[:2]
+    aspect = max(h, w) / max(1, min(h, w))
+
+    raw_resized = cv2.resize(bgr, (img_size, img_size), interpolation=cv2.INTER_AREA)
+    raw_gray = cv2.cvtColor(raw_resized, cv2.COLOR_BGR2GRAY)
+
+    # 1. Cek sudut & latar belakang gelap khas citra satu sel hasil crop (dataset NIH)
+    patch = max(8, img_size // 12)
+    corners = [
+        raw_gray[:patch, :patch],
+        raw_gray[:patch, -patch:],
+        raw_gray[-patch:, :patch],
+        raw_gray[-patch:, -patch:],
+    ]
+    dark_corners = sum(
+        1 for c in corners if float(np.median(np.asarray(c, dtype=np.float64))) < 40.0
+    )
+    bg_pixels = raw_gray[mask == 0]
+    bg_mean = float(bg_pixels.mean()) if bg_pixels.size > 0 else 255.0
+
+    # 2. Posisi pusat massa objek sel
+    ys, xs = np.nonzero(mask > 0)
+    if xs.size > 0:
+        cx = float(xs.mean())
+        cy = float(ys.mean())
+        center_dist = float(np.hypot(cx - img_size / 2.0, cy - img_size / 2.0))
+    else:
+        center_dist = float(img_size)
+
+    # 3. Metrik bentuk & warna pewarnaan Giemsa (ruang warna CIE Lab OpenCV & RGB)
+    area_ratio = float(feats.get('shape_area_ratio', 0.0))
+    solidity = float(feats.get('shape_solidity', 0.0))
+    circularity = float(feats.get('shape_circularity', 0.0))
+    a_mean = float(feats.get('color_a_mean', 128.0))
+    b_mean = float(feats.get('color_b_mean', 128.0))
+    a_std = float(feats.get('color_a_std', 0.0))
+    b_std = float(feats.get('color_b_std', 0.0))
+    l_mean = float(feats.get('color_L_mean', 0.0))
+    r_mean = float(feats.get('color_R_mean', 0.0))
+    g_mean = float(feats.get('color_G_mean', 0.0))
+    r_minus_g = r_mean - g_mean
+
+    rms_z: float | None = None
+    extreme_z_count = 0
+    if z_scores is not None and z_scores.size > 0:
+        abs_z = np.abs(z_scores.astype(np.float64))
+        rms_z = float(np.sqrt(np.mean(abs_z ** 2)))
+        extreme_z_count = int(np.sum(abs_z > 6.5))
+
+    diagnostics: dict[str, Any] = {
+        'aspect_ratio': round(aspect, 3),
+        'dark_corners': dark_corners,
+        'bg_mean_luma': round(bg_mean, 2),
+        'center_dist_px': round(center_dist, 2),
+        'area_ratio': round(area_ratio, 4),
+        'solidity': round(solidity, 4),
+        'circularity': round(circularity, 4),
+        'color_a_mean': round(a_mean, 2),
+        'color_b_mean': round(b_mean, 2),
+        'color_a_std': round(a_std, 2),
+        'color_b_std': round(b_std, 2),
+        'r_minus_g': round(r_minus_g, 2),
+        'rms_z': round(rms_z, 3) if rms_z is not None else None,
+        'extreme_z_count': extreme_z_count,
+    }
+
+    base_msg = (
+        'Citra tidak dikenali sebagai preparat satu sel darah merah mikroskopis '
+        '(dataset sel malaria berlatar gelap).'
+    )
+
+    if min(h, w) < 32:
+        return False, f'{base_msg} Resolusi citra terlalu kecil ({w}x{h} px).', diagnostics
+
+    if aspect > 2.0:
+        return (
+            False,
+            f'{base_msg} Rasio dimensi citra terlalu memanjang ({aspect:.2f}:1).',
+            diagnostics,
+        )
+
+    if seg_failed or area_ratio < 0.22 or area_ratio > 0.95:
+        return (
+            False,
+            f'{base_msg} Objek sel darah tunggal tidak terisolasi dengan baik dari latar gelap.',
+            diagnostics,
+        )
+
+    if dark_corners < 2 or bg_mean > 50.0:
+        return (
+            False,
+            f'{base_msg} Latar belakang citra tidak gelap/seragam seperti citra sel hasil crop mikroskop.',
+            diagnostics,
+        )
+
+    if solidity < 0.72 or circularity < 0.35 or center_dist > img_size * 0.30:
+        return (
+            False,
+            f'{base_msg} Bentuk objek tidak menyerupai morfologi sel eritrosit tunggal.',
+            diagnostics,
+        )
+
+    if (
+        a_mean < 127.0
+        or a_mean > 178.0
+        or b_mean < 98.0
+        or b_mean > 149.0
+        or a_std > 16.0
+        or b_std > 16.0
+        or l_mean < 125.0
+        or r_minus_g < 3.0
+    ):
+        return (
+            False,
+            f'{base_msg} Profil warna tidak sesuai dengan pewarnaan sel darah merah Giemsa.',
+            diagnostics,
+        )
+
+    if rms_z is not None and (rms_z > 4.6 or extreme_z_count > 8):
+        return (
+            False,
+            f'{base_msg} Karakteristik tekstur/fitur berada jauh di luar distribusi data latih sel malaria.',
+            diagnostics,
+        )
+
+    return True, 'ok', diagnostics

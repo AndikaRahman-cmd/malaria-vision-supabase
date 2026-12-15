@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'core/app_config.dart';
-import 'core/constants/app_constants.dart';
-import 'core/theme/app_theme.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/main/main_shell.dart';
-import 'screens/setup_required_screen.dart';
-import 'screens/splash_screen.dart';
-import 'services/auth_service.dart';
+import 'core/config.dart';
+import 'core/konstanta.dart';
+import 'core/tema/tema.dart';
+import 'screens/auth/login.dart';
+import 'screens/menu_utama.dart';
+import 'screens/setup_supabase.dart';
+import 'screens/splash.dart';
+import 'services/auth.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +16,7 @@ Future<void> main() async {
   if (AppConfig.isSupabaseConfigured) {
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
-      anonKey: AppConfig.supabaseAnonKey,
+      publishableKey: AppConfig.supabaseAnonKey,
     );
   }
 

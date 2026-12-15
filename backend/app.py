@@ -16,6 +16,7 @@ try:
         make_visual_overlays,
         preprocess,
         segment_p1,
+        validate_malaria_cell_image,
     )
 except ImportError:
     from pipeline import (
@@ -23,6 +24,7 @@ except ImportError:
         make_visual_overlays,
         preprocess,
         segment_p1,
+        validate_malaria_cell_image,
     )
 
 MODEL_PATH = Path(__file__).parent / 'malaria_p1_svm.joblib'
@@ -78,6 +80,45 @@ def confidence_percent(score: float) -> float:
     mag = min(abs(score), 20.0)
     pct = (1.0 / (1.0 + math.exp(-mag))) * 100.0
     return round(max(50.0, min(99.9, pct)), 2)
+
+
+def compute_svm_xai(
+    feats: dict,
+    z_scores: np.ndarray | None,
+    top_k: int = 5,
+) -> list[dict[str, Any]]:
+    """
+    Hitung kontribusi eksak per fitur (w_i * z_i) dari bobot Linear SVM (coef_)
+    untuk Explainable AI (XAI) yang autentik secara matematis.
+    """
+    clf = getattr(MODEL, 'named_steps', {}).get('clf')
+    if clf is None or not hasattr(clf, 'coef_') or z_scores is None:
+        return []
+
+    weights = np.asarray(clf.coef_, dtype=np.float64).ravel()
+    if weights.size != len(FEATURE_COLS) or z_scores.size != len(FEATURE_COLS):
+        return []
+
+    contribs = weights * z_scores.astype(np.float64)
+    ranked_idx = np.argsort(np.abs(contribs))[::-1][:top_k]
+
+    items: list[dict[str, Any]] = []
+    for idx in ranked_idx:
+        col = FEATURE_COLS[int(idx)]
+        w_val = float(weights[int(idx)])
+        z_val = float(z_scores[int(idx)])
+        c_val = float(contribs[int(idx)])
+        items.append(
+            {
+                'feature': col,
+                'raw_value': round(float(feats[col]), 4),
+                'z_score': round(z_val, 3),
+                'svm_weight': round(w_val, 4),
+                'contribution': round(c_val, 4),
+                'direction': CLASSES[1] if c_val >= 0 else CLASSES[0],
+            }
+        )
+    return items
 
 
 def build_feature_groups(feats: dict) -> dict:
@@ -176,8 +217,30 @@ async def predict(
     t_feat = time.perf_counter()
 
     X = np.array([[feats[c] for c in FEATURE_COLS]], dtype=np.float64)
+    scaler = getattr(MODEL, 'named_steps', {}).get('scaler')
+    z_scores = scaler.transform(X)[0] if scaler is not None else None
+
+    is_valid_cell, reject_reason, validation_info = validate_malaria_cell_image(
+        bgr=bgr,
+        mask=mask,
+        seg_failed=seg_failed,
+        feats=feats,
+        z_scores=z_scores,
+        img_size=IMG_SIZE,
+    )
+    if not is_valid_cell:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                'code': 'INVALID_MALARIA_IMAGE',
+                'message': reject_reason,
+                'validation': validation_info,
+            },
+        )
+
     pred_id = int(MODEL.predict(X)[0])
     score = float(MODEL.decision_function(X)[0])
+    xai_top_features = compute_svm_xai(feats, z_scores, top_k=5)
     t_infer = time.perf_counter()
 
     prep_ms = round((t_prep - t0) * 1000.0, 2)
@@ -210,6 +273,7 @@ async def predict(
             'shape_circularity': round(feats['shape_circularity'], 4),
         },
         'features': build_feature_groups(feats),
+        'xai_top_features': xai_top_features,
         'timing': {
             'preprocessing_ms': round(prep_ms + seg_ms, 2),
             'feature_extraction_ms': feat_ms,
